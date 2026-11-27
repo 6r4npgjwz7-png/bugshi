@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Buqshi
+- Shop data (merchant, products, customers) lives in browser localStorage via src/lib/store.ts — chosen for a fast single-device demo; move to Lovable Cloud when accounts are needed.
+- Sale/payment math lives in pure functions in src/lib/ledger.ts with tests in src/test/ledger.test.ts — keeps money rules testable.
+- AI calls (sale parsing, assistant Q&A) go through src/lib/ai.functions.ts using openai/gpt-6-astra on Responses; voice uses browser speech recognition (ar-YE), then text is parsed server-side.

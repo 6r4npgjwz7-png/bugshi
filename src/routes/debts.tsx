@@ -1,0 +1,74 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { toast } from "sonner";
+import { useStore, setState } from "@/lib/store";
+import { applyPayment, currency, fmt } from "@/lib/ledger";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+
+export const Route = createFileRoute("/debts")({
+  head: () => ({ meta: [
+    { title: "دفتر الديون — بُقشي" }, { name: "description", content: "أرصدة الزبائن وتفاصيل عملياتهم." },
+    { property: "og:title", content: "دفتر الديون — بُقشي" }, { property: "og:description", content: "أرصدة الزبائن وتفاصيل عملياتهم." },
+    { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary_large_image" },
+  ] }),
+  component: Debts,
+});
+
+function Debts() {
+  const s = useStore();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [amount, setAmount] = useState("");
+  if (!s.merchant) return null;
+  const cur = currency(s.merchant.region);
+  const list = [...s.customers].sort((a, b) => b.balance - a.balance);
+  const c = s.customers.find((x) => x.id === openId);
+  const total = list.reduce((a, x) => a + x.balance, 0);
+  return (
+    <div className="space-y-4">
+      <div className="rounded-3xl bg-primary p-5 text-primary-foreground">
+        <p className="text-sm opacity-80">إجمالي الديون بالسوق</p>
+        <p className="mt-1 text-3xl font-bold">{fmt(total)} <span className="text-base font-normal">{cur}</span></p>
+        <p className="mt-1 text-xs opacity-80">{list.filter((x) => x.balance > 0).length} زبائن عليهم ديون</p>
+      </div>
+      {list.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">لا يوجد زبائن بعد. سجّل أول مبيعة آجلة بالمايكروفون.</p>}
+      <ul className="space-y-2">
+        {list.map((x) => (
+          <li key={x.id}>
+            <button onClick={() => { setOpenId(x.id); setAmount(""); }} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-3 text-start shadow-sm">
+              <span className="flex size-10 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground">{x.name.charAt(0)}</span>
+              <span className="min-w-0"><span className="block truncate font-semibold">{x.name}</span><span className="text-xs text-muted-foreground">{x.txns.length} عمليات</span></span>
+              <span className={x.balance > 0 ? "font-bold text-accent-foreground" : "text-sm text-success"}>{x.balance > 0 ? fmt(x.balance) : "مسدد"}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Sheet open={!!c} onOpenChange={(o) => !o && setOpenId(null)}>
+        <SheetContent side="bottom" dir="rtl" className="mx-auto max-h-[90vh] max-w-md overflow-y-auto rounded-t-3xl">
+          {c && (<>
+            <SheetHeader><SheetTitle className="text-start">{c.name}</SheetTitle></SheetHeader>
+            <div className="space-y-4 px-4 pb-6">
+              <div className="rounded-2xl bg-accent p-4 text-accent-foreground"><p className="text-xs">الرصيد المستحق</p><p className="text-2xl font-bold">{fmt(c.balance)} {cur}</p></div>
+              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const v = Number(amount); if (v <= 0) return; setState((st) => applyPayment(st, c.id, v)); setAmount(""); toast.success("تم تسجيل السداد"); }}>
+                <Input inputMode="numeric" placeholder="مبلغ السداد" value={amount} onChange={(e) => setAmount(e.target.value)} />
+                <Button type="submit">تسجيل سداد</Button>
+              </form>
+              <h3 className="font-semibold">العمليات</h3>
+              {c.txns.length === 0 && <p className="text-sm text-muted-foreground">رصيد سابق بدون تفاصيل.</p>}
+              <ul className="space-y-2">
+                {c.txns.map((t) => (
+                  <li key={t.id} className="rounded-2xl border p-3 text-sm">
+                    <div className="flex justify-between"><span className="font-semibold">{t.kind === "sale" ? "مبيعة" : "سداد"}</span><span className="text-xs text-muted-foreground">{new Date(t.date).toLocaleDateString("ar-EG")}</span></div>
+                    {t.items.map((i, k) => <p key={k} className="text-muted-foreground">{i.qty} × {i.name} — {fmt(i.qty * i.price)}</p>)}
+                    <p className="mt-1">{t.kind === "sale" ? <>كاش {fmt(t.paid)} · <span className="font-semibold text-accent-foreground">آجل {fmt(t.debt)}</span></> : <span className="font-semibold text-success">دفع {fmt(t.paid)}</span>}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </>)}
+        </SheetContent>
+      </Sheet>
+    </div>
+  );
+}

@@ -3,8 +3,9 @@ import { z } from "zod";
 import { askModel } from "./ai.server";
 
 const ctx = z.object({ products: z.array(z.object({ name: z.string(), unit: z.string(), price: z.number(), bulkUnit: z.string().optional(), bulkPrice: z.number().optional(), bags: z.array(z.string()).optional() })), customers: z.array(z.string()) });
-const UNITS = `- الوحدات: "كيلو/كيلوين"=كيلو، "نص كيلو"=0.5، "ربع كيلو"=0.25، "قطمة/كيس/كرتون/دبة"=وحدة كبيرة. في حقل unit اكتب الوحدة كما قالها التاجر (مثل "كيلو" أو "قطمة")، أو فارغاً إن لم يذكر وحدة.
-- الكيس المقفول له أحجام (5 أو 10 أو 20 أو 40 كيلو...). إذا قال "كيس/قطمة/جونية" مع حجم، اكتب الحجم في unit مثل "كيس 10 كيلو". أما "كيلو رز" أو "3 كيلو رز" بدون كلمة كيس فهي بيع بالكيلو (unit="كيلو") وليست كيساً.`;
+const UNITS = `- كل صنف اسمه كامل كما سجّله التاجر وقد يتضمن الحجم (مثل "رز الشعلان 10 كيلو" أو "حليب الممتاز 200 جرام" أو "رز الفايق كيلو"). طابق الكلام مع أقرب اسم في القائمة واكتب الاسم كما فيها حرفياً، ولا تخلط بين أنواع مختلفة (الفايق غير الشعلان). إذا لم يوجد في القائمة فاكتب الاسم كما قاله التاجر مع الحجم.
+- qty هي العدد (مثلاً "2 رز الشعلان 10 كيلو" = 2، "3 كيلو رز" يطابق صنف "رز ... كيلو" بعدد 3). اترك unit فارغاً.
+- السعر الذي يذكره التاجر يُكتب كما قاله بالضبط (سعر الحبة الواحدة).`;
 
 export const parseSale = createServerFn({ method: "POST" })
   .inputValidator((d) => ctx.extend({ text: z.string().min(1).max(1000) }).parse(d))
@@ -64,9 +65,9 @@ export const parsePayment = createServerFn({ method: "POST" })
 export const parseRestock = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ text: z.string().min(1).max(1000), products: ctx.shape.products }).parse(d))
   .handler(async ({ data }) => {
-    const schema = { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "qty", "unit"], properties: { name: { type: "string" }, qty: { type: "number" }, unit: { type: "string" } } } } } };
-    const out = await askModel(`أنت أمين مخزن بقالة يمنية. التاجر يسجّل بضاعة وصلته بالعامية اليمنية. استخرج كل صنف بالكمية والوحدة. طابق الأسماء مع المخزون واكتبها كما فيه.\n${UNITS}\nالمخزون: ${JSON.stringify(data.products)}`, data.text, { type: "json_schema", name: "restock", schema, strict: true });
+    const schema = { type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: { type: "object", additionalProperties: false, required: ["name", "qty", "unit", "price"], properties: { name: { type: "string" }, qty: { type: "number" }, unit: { type: "string" }, price: { type: "number" } } } } } };
+    const out = await askModel(`أنت أمين مخزن بقالة يمنية. التاجر يسجّل بضاعة وصلته بالعامية اليمنية. استخرج كل صنف بالكمية وسعر البيع إن ذكره (0 إن لم يذكره). طابق الأسماء مع المخزون واكتبها كما فيه.\n${UNITS}\nالمخزون: ${JSON.stringify(data.products)}`, data.text, { type: "json_schema", name: "restock", schema, strict: true });
     if (!out.ok) return { error: out.error } as const;
-    try { return { items: (JSON.parse(out.text) as { items: { name: string; qty: number; unit: string }[] }).items } as const; }
+    try { return { items: (JSON.parse(out.text) as { items: { name: string; qty: number; unit: string; price: number }[] }).items } as const; }
     catch { return { error: "تعذر فهم الجملة، حاول مرة أخرى" } as const; }
   });

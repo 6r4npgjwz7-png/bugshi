@@ -98,7 +98,7 @@ export function applyRestock(state: State, items: RestockItem[], now = new Date(
   let products = state.products.map((p) => ({ ...p }));
   for (const it of items) {
     const p = (it.productId && products.find((x) => x.id === it.productId)) || findProduct(products, it.name);
-    if (p) { p.stock += it.qty * (it.size ?? (it.inBulk && p.bulk ? p.bulk.size : 1)); }
+    if (p) { if (it.price > 0) p.price = it.price; p.stock += it.qty * (it.size ?? (it.inBulk && p.bulk ? p.bulk.size : 1)); }
     else {
       const size = it.inBulk && it.bulk ? it.bulk.size : 1;
       products = [...products, { id: uid(), name: it.name, price: it.price, unit: it.unit || "حبة", bulk: it.bulk, stock: it.qty * size, minStock: it.bulk ? it.bulk.size : 5, sold7d: 0, soldPrev7d: 0 }];
@@ -130,7 +130,7 @@ export function dayReport(log: LogEntry[], day: string): DayReport {
 export const daysLeft = (p: Product) => (p.sold7d > 0 ? p.stock / (p.sold7d / 7) : Infinity);
 export const needsReorder = (p: Product) => p.stock <= p.minStock || daysLeft(p) < 4;
 export const currency = (r: Region) => (r === "north" ? "ر.ي قديم" : "ر.ي جديد");
-export const fmt = (n: number) => Math.round(n).toLocaleString("ar-EG");
+export const fmt = (n: number) => (Math.round(n) === 0 ? "0" : Math.round(n).toLocaleString("ar-EG"));
 
 export function demoState(m: Merchant): State {
   const k = m.region === "north" ? 1 : 3.2;
@@ -139,21 +139,22 @@ export function demoState(m: Merchant): State {
     ({ id: uid(), name, unit, price: r(price), bulk: bulk ? { ...bulk, price: r(bulk.price) } : undefined, stock, minStock, sold7d, soldPrev7d });
   const now = Date.now();
   const d = (days: number) => new Date(now - days * 864e5).toISOString();
-  const rice = P("رز الشعلان", "كيلو", 1000, { unit: "قطمة", price: 32000, size: 40 }, 240, 160, 360, 400);
-  const sugar = P("سكر", "كيلو", 1100, { unit: "كيس", price: 52000, size: 50 }, 150, 250, 600, 450);
-  const tuna = P("تونة الغواص", "علبة", 1200, { unit: "كرتون", price: 55000, size: 48 }, 40, 12, 30, 26);
-  const oil = P("زيت", "لتر", 2500, { unit: "دبة", price: 48000, size: 20 }, 60, 20, 25, 28);
+  const rice = P("رز الشعلان 10 كيلو", "حبة", 15000, undefined, 12, 4, 9, 10);
+  const riceKg = P("رز الشعلان كيلو", "كيلو", 1800, undefined, 30, 10, 40, 45);
+  const sugar = P("سكر كيلو", "كيلو", 1100, undefined, 15, 25, 60, 45);
+  const tuna = P("تونة الغواص", "علبة", 1200, undefined, 40, 12, 30, 26);
+  const oil = P("زيت لتر", "لتر", 2500, undefined, 60, 20, 25, 28);
   const today = (h: number) => { const t = new Date(); t.setHours(h, 15, 0, 0); return t.toISOString(); };
   const log: LogEntry[] = [
-    { id: uid(), date: today(9), kind: "sale", customer: "", items: [{ name: rice.name, qty: 1, price: rice.bulk!.price, unit: "قطمة" }, { name: tuna.name, qty: 5, price: tuna.price, unit: "علبة" }, { name: sugar.name, qty: 7, price: sugar.price, unit: "كيلو" }], total: 0, paid: 0, debt: 0 },
-    { id: uid(), date: today(11), kind: "sale", customer: "عبدالله الحميري", items: [{ name: oil.name, qty: 4, price: oil.price, unit: "لتر" }, { name: rice.name, qty: 23, price: rice.price, unit: "كيلو" }], total: 0, paid: 0, debt: 0 },
+    { id: uid(), date: today(9), kind: "sale", customer: "", items: [{ name: rice.name, qty: 1, price: rice.price, unit: "حبة" }, { name: tuna.name, qty: 5, price: tuna.price, unit: "علبة" }, { name: sugar.name, qty: 7, price: sugar.price, unit: "كيلو" }], total: 0, paid: 0, debt: 0 },
+    { id: uid(), date: today(11), kind: "sale", customer: "عبدالله الحميري", items: [{ name: oil.name, qty: 4, price: oil.price, unit: "لتر" }, { name: riceKg.name, qty: 3, price: riceKg.price, unit: "كيلو" }], total: 0, paid: 0, debt: 0 },
   ].map((e) => { const t = e.items.reduce((a, i) => a + i.qty * i.price, 0); return { ...e, total: t, paid: e.customer ? 0 : t, debt: e.customer ? t : 0 } as LogEntry; });
   const salesToday = log.reduce((a, e) => a + e.total, 0);
   return {
     merchant: m, cashToday: log.reduce((a, e) => a + e.paid, 0), salesToday, salesYesterday: Math.round(salesToday * 0.88), log,
-    products: [rice, sugar, tuna, P("حليب الممتاز", "علبة", 3500, undefined, 9, 10, 14, 12), oil, P("شاي الكبوس", "باكت", 2500, undefined, 25, 8, 2, 11)],
+    products: [rice, riceKg, sugar, tuna, P("حليب الممتاز 200 جرام", "علبة", 3500, undefined, 9, 10, 14, 12), oil, P("شاي الكبوس", "باكت", 2500, undefined, 25, 8, 2, 11)],
     customers: [
-      { id: uid(), name: "أبو صقر", phone: "777123456", balance: r(58000), txns: [{ id: uid(), date: d(3), kind: "sale", items: [{ name: rice.name, qty: 1, price: rice.bulk!.price, unit: "قطمة" }, { name: sugar.name, qty: 20, price: sugar.price, unit: "كيلو" }], total: rice.bulk!.price + 20 * sugar.price, paid: rice.bulk!.price + 20 * sugar.price - r(58000), debt: r(58000) }] },
+      { id: uid(), name: "أبو صقر", phone: "777123456", balance: r(58000), txns: [{ id: uid(), date: d(3), kind: "sale", items: [{ name: rice.name, qty: 1, price: rice.price, unit: "حبة" }, { name: sugar.name, qty: 20, price: sugar.price, unit: "كيلو" }], total: rice.price + 20 * sugar.price, paid: rice.price + 20 * sugar.price - r(58000), debt: r(58000) }] },
       { id: uid(), name: "عبدالله الحميري", balance: r(15500) + log[1]!.debt, txns: [{ id: uid(), date: log[1]!.date, kind: "sale", items: log[1]!.items, total: log[1]!.total, paid: 0, debt: log[1]!.debt }] },
       { id: uid(), name: "أم مراد", balance: r(7000), txns: [] },
     ],

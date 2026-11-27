@@ -47,7 +47,7 @@ function Products() {
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">ال{p.unit}: {fmt(p.price)} {cur}{bagsOf(p).map((b, i) => <span key={i}> · {b.unit} {b.size} {p.unit}: {fmt(b.price)}</span>)}</p>
+                  <p className="text-xs text-muted-foreground">السعر: {fmt(p.price)} {cur}{bagsOf(p).map((b, i) => <span key={i}> · {b.unit} {b.size} {p.unit}: {fmt(b.price)}</span>)}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {low ? <Badge className="bg-accent text-accent-foreground">{p.stock === 0 ? "نفد" : "يحتاج طلب"}</Badge> : <Badge variant="secondary">متوفر</Badge>}

@@ -39,7 +39,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="sticky top-0 z-30 border-b bg-background/90 px-4 py-2 backdrop-blur">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <img src={logo.url} alt="بُقشي" className="size-10 shrink-0 object-contain" />
+            <img src={logo.url} alt="بُقشي" className="size-10 shrink-0 object-contain mix-blend-multiply" />
             <div className="min-w-0">
               <p className="truncate text-sm font-bold text-primary">{m.shop}</p>
               <p className="truncate text-xs text-muted-foreground">{m.region === "north" ? "صنعاء · ريال قديم" : "عدن · ريال جديد"}</p>

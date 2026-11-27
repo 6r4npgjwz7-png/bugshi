@@ -93,9 +93,8 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
         const merged: RestockItem[] = [];
         for (const r of res.items.map((i): RestockItem => {
           const p = findProduct(s.products, i.name);
-          if (p) { const u = pickUnit(p, i.unit); return { name: p.name, qty: i.qty, inBulk: u.size > 1, size: u.size, productId: p.id, unit: p.unit, price: p.price }; }
-          const big = /قطم|كيس|كرتون|دب|شوال/.test(i.unit);
-          return { name: i.name, qty: i.qty, inBulk: big, unit: big ? "كيلو" : i.unit || "حبة", price: 0, bulk: big ? { unit: i.unit, price: 0, size: 0 } : undefined };
+          if (p) { const u = pickUnit(p, i.unit); return { name: p.name, qty: i.qty, inBulk: u.size > 1, size: u.size, productId: p.id, unit: p.unit, price: i.price > 0 ? i.price : p.price }; }
+          return { name: i.name, qty: i.qty, inBulk: false, unit: "حبة", price: i.price > 0 ? i.price : 0 };
         })) {
           const same = merged.find((m) => norm(m.name) === norm(r.name) && m.inBulk === r.inBulk && (m.size ?? 0) === (r.size ?? 0));
           if (same) same.qty += r.qty; else merged.push(r);
@@ -203,22 +202,11 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
                 {p ? unitToggle(p, shown, (o) => upd(i, { inBulk: o.size > 1, size: o.size })) : null}
                 {!p && (
                   <div className="space-y-2 rounded-xl bg-muted p-2">
-                    <p className="text-xs text-muted-foreground">حدد أسعار البيع بنفسك</p>
-                    <div className="grid grid-cols-2 gap-2">
-                      <label className="text-xs">الوحدة الصغيرة<Input value={it.unit} onChange={(e) => upd(i, { unit: e.target.value })} /></label>
-                      <Num label={`سعر ال${it.unit || "وحدة"}`} value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0 })} />
-                    </div>
-                    {it.bulk ? (
-                      <div className="grid grid-cols-3 gap-2">
-                        <label className="text-xs">الوحدة الكبيرة<Input value={it.bulk.unit} onChange={(e) => upd(i, { bulk: { ...it.bulk!, unit: e.target.value } })} /></label>
-                        <Num label="سعرها" value={it.bulk.price} onChange={(v) => upd(i, { bulk: { ...it.bulk!, price: Number(v) || 0 } })} />
-                        <Num label={`كم ${it.unit} فيها`} value={it.bulk.size} onChange={(v) => upd(i, { bulk: { ...it.bulk!, size: Number(v) || 0 } })} />
-                      </div>
-                    ) : <button className="text-xs text-primary underline" onClick={() => upd(i, { bulk: { unit: "قطمة", price: 0, size: 0 } })}>+ يُباع كمان بوحدة كبيرة (قطمة، كيس، كرتون)</button>}
-                    {it.bulk && <div className="flex gap-1">{[false, true].map((b) => <button key={String(b)} onClick={() => upd(i, { inBulk: b })} className={cn("rounded-full border px-3 py-1 text-xs", it.inBulk === b ? "border-primary bg-primary text-primary-foreground" : "bg-card")}>الكمية بال{b ? it.bulk!.unit : it.unit}</button>)}</div>}
+                    <p className="text-xs text-muted-foreground">منتج جديد، حدد سعره وكميته ويتسجل في المخزون</p>
+                    <Num label="السعر" value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0 })} />
                   </div>
                 )}
-                <Num label={`الكمية الواصلة (${shown})`} value={it.qty} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
+                <Num label="الكمية الواصلة" value={it.qty} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
               </div>
             );
           })}

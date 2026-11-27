@@ -7,14 +7,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { parseSale } from "@/lib/ai.functions";
+import { parseSale, transcribeVoice } from "@/lib/ai.functions";
 import { useStore, setState } from "@/lib/store";
 import { applySale, findProduct, fmt, saleTotal, type Sale } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
 const EXAMPLE = "سجل على أبو صقر قطمة رز الشعلان بـ 32 ألف وخمس علب تونة، دفع 20 ألف كاش والباقي آجل";
 
-type SR = { lang: string; interimResults: boolean; continuous: boolean; start(): void; stop(): void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: (() => void) | null };
 
 export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const s = useStore();
@@ -23,23 +22,38 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sale, setSale] = useState<Sale | null>(null);
-  const rec = useRef<SR | null>(null);
+  const transcribe = useServerFn(transcribeVoice);
+  const [transcribing, setTranscribing] = useState(false);
+  const rec = useRef<MediaRecorder | null>(null);
 
-  useEffect(() => { if (!open) { rec.current?.stop(); setSale(null); setText(""); } }, [open]);
+  useEffect(() => { if (!open) { if (rec.current?.state === "recording") rec.current.stop(); setSale(null); setText(""); } }, [open]);
 
-  const toggleMic = () => {
-    if (listening) { rec.current?.stop(); return; }
-    const w = window as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR };
-    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (!Ctor) { toast.error("المتصفح لا يدعم التسجيل الصوتي، اكتب الجملة بدلاً من ذلك"); return; }
-    const r = new Ctor(); r.lang = "ar-YE"; r.interimResults = true; r.continuous = true;
-    r.onresult = (e) => { let t = ""; for (let i = 0; i < e.results.length; i++) t += e.results[i]?.[0]?.transcript ?? ""; setText(t); };
-    r.onend = () => setListening(false); r.onerror = () => setListening(false);
+  const toggleMic = async () => {
+    if (rec.current?.state === "recording") { rec.current.stop(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { toast.error("المتصفح لا يدعم التسجيل الصوتي، اكتب الجملة بدلاً من ذلك"); return; }
+    let stream: MediaStream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch { toast.error("اسمح للتطبيق باستخدام المايكروفون. إن كنت في المعاينة افتح التطبيق في نافذة مستقلة."); return; }
+    const mime = ["audio/webm", "audio/mp4", "audio/ogg"].find((m) => MediaRecorder.isTypeSupported(m)) ?? "";
+    const r = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+    r.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    r.onstop = async () => {
+      stream.getTracks().forEach((t) => t.stop());
+      setListening(false);
+      const type = r.mimeType || "audio/webm";
+      const blob = new Blob(chunks, { type });
+      if (blob.size < 4000) { toast.error("التسجيل قصير جداً"); return; }
+      const fd = new FormData();
+      fd.append("audio", new File([blob], `voice.${type.includes("mp4") ? "mp4" : type.includes("ogg") ? "ogg" : "webm"}`, { type: type.split(";")[0] ?? type }));
+      setTranscribing(true);
+      try { const res = await transcribe({ data: fd }); if ("error" in res && res.error) toast.error(res.error); else if ("text" in res) setText((t) => (t ? t + " " : "") + res.text); }
+      catch { toast.error("تعذر تحويل الصوت إلى نص"); } finally { setTranscribing(false); }
+    };
     rec.current = r; r.start(); setListening(true);
   };
 
   const analyze = async () => {
-    rec.current?.stop();
     if (!text.trim()) return;
     setBusy(true);
     try {
@@ -69,10 +83,10 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
         {!sale ? (
           <div className="space-y-4 px-4 pb-6">
             <div className="flex flex-col items-center gap-2 py-2">
-              <button onClick={toggleMic} aria-label={listening ? "إيقاف التسجيل" : "ابدأ التسجيل"} className={cn("flex size-24 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-lg transition", listening && "animate-pulse ring-8 ring-brand/30")}>
-                {listening ? <Square className="size-9" /> : <Mic className="size-10" />}
+              <button onClick={() => void toggleMic()} disabled={transcribing} aria-label={listening ? "إيقاف التسجيل" : "ابدأ التسجيل"} className={cn("flex size-24 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-lg transition", listening && "animate-pulse ring-8 ring-brand/30")}>
+                {transcribing ? <Loader2 className="size-10 animate-spin" /> : listening ? <Square className="size-9" /> : <Mic className="size-10" />}
               </button>
-              <p className="text-sm text-muted-foreground">{listening ? "أسمعك... تكلم بطبيعتك" : "اضغط وتكلم، أو اكتب الجملة"}</p>
+              <p className="text-sm text-muted-foreground">{transcribing ? "جاري تحويل صوتك إلى كلام..." : listening ? "أسمعك... تكلم بطبيعتك ثم اضغط للإيقاف" : "اضغط وتكلم، أو اكتب الجملة"}</p>
             </div>
             <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={EXAMPLE} />
             {!text && <button className="text-xs text-primary underline" onClick={() => setText(EXAMPLE)}>جرّب المثال</button>}

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Home, BookUser, Package, Mic, Pencil } from "lucide-react";
+import { Home, BookUser, Package, Mic, Pencil, Settings } from "lucide-react";
+import { SettingsSheet } from "./SettingsSheet";
 import logo from "@/assets/buqshi_mark.png.asset.json";
 import { useStore, setState } from "@/lib/store";
 import { Onboarding } from "./Onboarding";
@@ -16,6 +17,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [pos, setPos] = useState(false);
   const [rateOpen, setRateOpen] = useState(false);
   const [rate, setRate] = useState("");
+  const [settings, setSettings] = useState(false);
   if (!hydrated) return <div className="min-h-screen bg-background" />;
   if (!s.merchant) return <Onboarding />;
   const m = s.merchant;
@@ -35,10 +37,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               <p className="truncate text-xs text-muted-foreground">{m.region === "north" ? "صنعاء · ريال قديم" : "عدن · ريال جديد"}</p>
             </div>
           </div>
+          <div className="flex shrink-0 items-center gap-1">
           <button onClick={() => { setRate(String(m.sarRate)); setRateOpen(true); }} className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground">
             <span>1 ر.س = {m.sarRate.toLocaleString("ar-EG")}</span>
             <Pencil className="size-3" />
           </button>
+          <button aria-label="الإعدادات" onClick={() => setSettings(true)} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"><Settings className="size-5" /></button>
+          </div>
         </div>
       </header>
       <main className="px-4 pt-4">{children}</main>
@@ -56,6 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </nav>
       <VoicePOS open={pos} onOpenChange={setPos} />
+      <SettingsSheet open={settings} onOpenChange={setSettings} />
       <Dialog open={rateOpen} onOpenChange={setRateOpen}>
         <DialogContent dir="rtl" className="max-w-xs">
           <DialogHeader><DialogTitle>سعر صرف الريال السعودي</DialogTitle></DialogHeader>

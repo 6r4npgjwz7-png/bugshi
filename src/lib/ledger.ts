@@ -72,3 +72,5 @@ export function demoState(m: Merchant): State {
     ],
   };
 }
+
+export const emptyShop = (m: Merchant | null): State => ({ merchant: m, products: [], customers: [], cashToday: 0, salesToday: 0, salesYesterday: 0 });

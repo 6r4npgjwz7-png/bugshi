@@ -34,3 +34,16 @@ export const askAssistant = createServerFn({ method: "POST" })
     const out = await askModel(`أنت "بُقشي"، مساعد ذكي لصاحب بقالة يمنية. أجب بالعربية باختصار وعملية (3-5 أسطر) اعتماداً على بيانات البقالة التالية فقط:\n${data.snapshot}`, data.question);
     return out.ok ? { answer: out.text } : { error: out.error };
   });
+
+export const transcribeVoice = createServerFn({ method: "POST" })
+  .inputValidator((d) => {
+    if (!(d instanceof FormData)) throw new Error("FormData required");
+    const f = d.get("audio");
+    if (!(f instanceof Blob) || f.size === 0 || f.size > 10_000_000) throw new Error("ملف صوت غير صالح");
+    return f;
+  })
+  .handler(async ({ data }) => {
+    const { transcribe } = await import("./ai.server");
+    const out = await transcribe(data);
+    return out.ok ? { text: out.text } : { error: out.error };
+  });

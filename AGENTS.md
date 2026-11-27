@@ -32,4 +32,4 @@ use the editor.
 ## Buqshi
 - Shop data (merchant, products, customers) lives in browser localStorage via src/lib/store.ts — chosen for a fast single-device demo; move to Lovable Cloud when accounts are needed.
 - Sale/payment math lives in pure functions in src/lib/ledger.ts with tests in src/test/ledger.test.ts — keeps money rules testable.
-- AI calls (sale parsing, assistant Q&A) go through src/lib/ai.functions.ts using openai/gpt-6-astra on Responses; voice uses browser speech recognition (ar-YE), then text is parsed server-side.
+- AI calls go through src/lib/ai.functions.ts: sale parsing + assistant on openai/gpt-6-astra (Responses); voice is recorded with MediaRecorder and transcribed server-side with openai/gpt-transcribe (browser speech recognition was unreliable in the preview frame).

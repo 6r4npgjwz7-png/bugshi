@@ -1,53 +1,124 @@
 export type Region = "north" | "south";
-export interface Product { id: string; name: string; price: number; stock: number; minStock: number; unit: string; sold7d: number; soldPrev7d: number }
-export interface Txn { id: string; date: string; kind: "sale" | "payment"; items: { name: string; qty: number; price: number }[]; total: number; paid: number; debt: number }
+/** Big selling unit (e.g. قطمة) holding `size` small units; the merchant sets its price himself. */
+export interface Bulk { unit: string; price: number; size: number }
+/** stock, minStock, sold7d are counted in the small unit (`unit`). */
+export interface Product { id: string; name: string; price: number; stock: number; minStock: number; unit: string; bulk?: Bulk | undefined; sold7d: number; soldPrev7d: number }
+export interface LineItem { name: string; qty: number; price: number; unit?: string | undefined }
+export interface Txn { id: string; date: string; kind: "sale" | "payment"; items: LineItem[]; total: number; paid: number; debt: number }
 export interface Customer { id: string; name: string; phone?: string; balance: number; txns: Txn[] }
 export interface Merchant { name: string; phone: string; shop: string; region: Region; sarRate: number }
-export interface State { merchant: Merchant | null; products: Product[]; customers: Customer[]; cashToday: number; salesToday: number; salesYesterday: number }
-export interface SaleItem { name: string; qty: number; price: number; productId?: string | undefined }
+export interface LogEntry { id: string; date: string; kind: "sale" | "payment" | "restock"; customer: string; items: LineItem[]; total: number; paid: number; debt: number }
+export interface State { merchant: Merchant | null; products: Product[]; customers: Customer[]; cashToday: number; salesToday: number; salesYesterday: number; log: LogEntry[] }
+/** size = how many small units one `unit` of this line takes from stock (1 for the small unit). */
+export interface SaleItem { name: string; qty: number; price: number; unit: string; size: number; productId?: string | undefined }
 export interface Sale { customer: string; items: SaleItem[]; paid: number }
+export interface RestockItem { name: string; qty: number; inBulk: boolean; productId?: string | undefined; unit: string; price: number; bulk?: Bulk | undefined }
+export interface UnitOption { unit: string; price: number; size: number }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 export const norm = (s: string) => s.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
 
 export function findProduct(products: Product[], name: string) {
   const n = norm(name);
+  if (!n) return undefined;
   return products.find((p) => norm(p.name) === n) ?? products.find((p) => norm(p.name).includes(n) || n.includes(norm(p.name)));
 }
 
-export const saleTotal = (s: Sale) => s.items.reduce((a, i) => a + i.qty * i.price, 0);
+export const unitOptions = (p: Product): UnitOption[] => [{ unit: p.unit, price: p.price, size: 1 }, ...(p.bulk ? [{ unit: p.bulk.unit, price: p.bulk.price, size: p.bulk.size }] : [])];
 
-/** Applies a confirmed sale: deducts stock, adds unknown products, records cash and the remaining debt. */
+/** Picks the product's unit matching a spoken unit word; defaults to the small unit. */
+export function pickUnit(p: Product, said: string): UnitOption {
+  const opts = unitOptions(p);
+  const n = norm(said);
+  return (n && opts.find((o) => norm(o.unit) === n || n.includes(norm(o.unit)) || norm(o.unit).includes(n))) || opts[0]!;
+}
+
+export const qfmt = (n: number) => (Math.round(n * 100) / 100).toLocaleString("ar-EG");
+
+/** "1 قطمة و38 كيلو" style stock display. */
+export function stockLabel(p: Product): string {
+  if (p.bulk && p.bulk.size > 0) {
+    const full = Math.floor(p.stock / p.bulk.size + 1e-9);
+    const rest = Math.round((p.stock - full * p.bulk.size) * 100) / 100;
+    if (full > 0 && rest > 0) return `${qfmt(full)} ${p.bulk.unit} و${qfmt(rest)} ${p.unit}`;
+    if (full > 0) return `${qfmt(full)} ${p.bulk.unit}`;
+  }
+  return `${qfmt(p.stock)} ${p.unit}`;
+}
+
+export const saleTotal = (s: Sale) => s.items.reduce((a, i) => a + i.qty * i.price, 0);
+const lines = (items: { name: string; qty: number; price: number; unit: string }[]): LineItem[] => items.map(({ name, qty, price, unit }) => ({ name, qty, price, unit }));
+
+/** Applies a confirmed sale: deducts stock (qty × unit size), adds unknown products, records cash and the remaining debt. */
 export function applySale(state: State, sale: Sale, now = new Date().toISOString()): State {
   const total = saleTotal(sale);
   const paid = Math.min(Math.max(sale.paid, 0), total);
   const debt = total - paid;
   let products = state.products.map((p) => ({ ...p }));
   for (const it of sale.items) {
+    const used = it.qty * (it.size || 1);
     const p = (it.productId && products.find((x) => x.id === it.productId)) || findProduct(products, it.name);
-    if (p) { p.stock = Math.max(0, p.stock - it.qty); p.sold7d += it.qty; }
-    else products = [...products, { id: uid(), name: it.name, price: it.price, stock: 0, minStock: 5, unit: "حبة", sold7d: it.qty, soldPrev7d: 0 }];
+    if (p) { p.stock = Math.max(0, p.stock - used); p.sold7d += used; }
+    else products = [...products, { id: uid(), name: it.name, price: it.price, stock: 0, minStock: 5, unit: it.unit || "حبة", sold7d: it.qty, soldPrev7d: 0 }];
   }
   let customers = state.customers;
   const cname = sale.customer.trim();
   if (cname) {
-    const txn: Txn = { id: uid(), date: now, kind: "sale", items: sale.items.map(({ name, qty, price }) => ({ name, qty, price })), total, paid, debt };
+    const txn: Txn = { id: uid(), date: now, kind: "sale", items: lines(sale.items), total, paid, debt };
     const existing = customers.find((c) => norm(c.name) === norm(cname));
     customers = existing
       ? customers.map((c) => (c === existing ? { ...c, balance: c.balance + debt, txns: [txn, ...c.txns] } : c))
       : [...customers, { id: uid(), name: cname, balance: debt, txns: [txn] }];
   }
-  return { ...state, products, customers, cashToday: state.cashToday + paid, salesToday: state.salesToday + total };
+  const entry: LogEntry = { id: uid(), date: now, kind: "sale", customer: cname, items: lines(sale.items), total, paid, debt };
+  return { ...state, products, customers, cashToday: state.cashToday + paid, salesToday: state.salesToday + total, log: [entry, ...(state.log ?? [])] };
 }
 
 export function applyPayment(state: State, customerId: string, amount: number, now = new Date().toISOString()): State {
+  const c = state.customers.find((x) => x.id === customerId);
+  const entry: LogEntry = { id: uid(), date: now, kind: "payment", customer: c?.name ?? "", items: [], total: 0, paid: amount, debt: -amount };
   return {
     ...state,
     cashToday: state.cashToday + amount,
-    customers: state.customers.map((c) => c.id === customerId
-      ? { ...c, balance: Math.max(0, c.balance - amount), txns: [{ id: uid(), date: now, kind: "payment" as const, items: [], total: 0, paid: amount, debt: -amount }, ...c.txns] }
-      : c),
+    log: [entry, ...(state.log ?? [])],
+    customers: state.customers.map((x) => x.id === customerId
+      ? { ...x, balance: Math.max(0, x.balance - amount), txns: [{ id: uid(), date: now, kind: "payment" as const, items: [], total: 0, paid: amount, debt: -amount }, ...x.txns] }
+      : x),
   };
+}
+
+/** Adds arriving goods to stock; new products keep the two prices the merchant typed. */
+export function applyRestock(state: State, items: RestockItem[], now = new Date().toISOString()): State {
+  let products = state.products.map((p) => ({ ...p }));
+  for (const it of items) {
+    const p = (it.productId && products.find((x) => x.id === it.productId)) || findProduct(products, it.name);
+    if (p) { p.stock += it.qty * (it.inBulk && p.bulk ? p.bulk.size : 1); }
+    else {
+      const size = it.inBulk && it.bulk ? it.bulk.size : 1;
+      products = [...products, { id: uid(), name: it.name, price: it.price, unit: it.unit || "حبة", bulk: it.bulk, stock: it.qty * size, minStock: it.bulk ? it.bulk.size : 5, sold7d: 0, soldPrev7d: 0 }];
+    }
+  }
+  const entry: LogEntry = { id: uid(), date: now, kind: "restock", customer: "", total: 0, paid: 0, debt: 0, items: items.map((i) => ({ name: i.name, qty: i.qty, price: 0, unit: i.inBulk && i.bulk ? i.bulk.unit : (findProduct(state.products, i.name) && i.inBulk ? findProduct(state.products, i.name)?.bulk?.unit : i.unit) })) };
+  return { ...state, products, log: [entry, ...(state.log ?? [])] };
+}
+
+export const dayKey = (iso: string | Date) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+export interface DayReport { sales: number; cash: number; credit: number; collected: number; salesCount: number; restocks: number; top: { name: string; unit: string; qty: number; total: number }[]; entries: LogEntry[] }
+/** Totals for one local day from the operations log. */
+export function dayReport(log: LogEntry[], day: string): DayReport {
+  const entries = log.filter((e) => dayKey(e.date) === day);
+  const r: DayReport = { sales: 0, cash: 0, credit: 0, collected: 0, salesCount: 0, restocks: 0, top: [], entries };
+  const top = new Map<string, { name: string; unit: string; qty: number; total: number }>();
+  for (const e of entries) {
+    if (e.kind === "sale") {
+      r.sales += e.total; r.cash += e.paid; r.credit += e.debt; r.salesCount++;
+      for (const i of e.items) { const k = `${i.name}|${i.unit ?? ""}`; const t = top.get(k) ?? { name: i.name, unit: i.unit ?? "", qty: 0, total: 0 }; t.qty += i.qty; t.total += i.qty * i.price; top.set(k, t); }
+    } else if (e.kind === "payment") r.collected += e.paid;
+    else r.restocks++;
+  }
+  r.top = [...top.values()].sort((a, b) => b.total - a.total).slice(0, 5);
+  return r;
 }
 
 export const daysLeft = (p: Product) => (p.sold7d > 0 ? p.stock / (p.sold7d / 7) : Infinity);
@@ -57,20 +128,30 @@ export const fmt = (n: number) => Math.round(n).toLocaleString("ar-EG");
 
 export function demoState(m: Merchant): State {
   const k = m.region === "north" ? 1 : 3.2;
-  const P = (name: string, price: number, stock: number, minStock: number, unit: string, sold7d: number, soldPrev7d: number): Product => ({ id: uid(), name, price: Math.round(price * k), stock, minStock, unit, sold7d, soldPrev7d });
+  const r = (n: number) => Math.round(n * k);
+  const P = (name: string, unit: string, price: number, bulk: Bulk | undefined, stock: number, minStock: number, sold7d: number, soldPrev7d: number): Product =>
+    ({ id: uid(), name, unit, price: r(price), bulk: bulk ? { ...bulk, price: r(bulk.price) } : undefined, stock, minStock, sold7d, soldPrev7d });
   const now = Date.now();
   const d = (days: number) => new Date(now - days * 864e5).toISOString();
-  const rice = P("رز الشعلان", 32000, 6, 4, "قطمة", 9, 10);
-  const sugar = P("سكر", 22000, 3, 5, "كيس", 12, 9);
+  const rice = P("رز الشعلان", "كيلو", 1000, { unit: "قطمة", price: 32000, size: 40 }, 240, 160, 360, 400);
+  const sugar = P("سكر", "كيلو", 1100, { unit: "كيس", price: 52000, size: 50 }, 150, 250, 600, 450);
+  const tuna = P("تونة الغواص", "علبة", 1200, { unit: "كرتون", price: 55000, size: 48 }, 40, 12, 30, 26);
+  const oil = P("زيت", "لتر", 2500, { unit: "دبة", price: 48000, size: 20 }, 60, 20, 25, 28);
+  const today = (h: number) => { const t = new Date(); t.setHours(h, 15, 0, 0); return t.toISOString(); };
+  const log: LogEntry[] = [
+    { id: uid(), date: today(9), kind: "sale", customer: "", items: [{ name: rice.name, qty: 1, price: rice.bulk!.price, unit: "قطمة" }, { name: tuna.name, qty: 5, price: tuna.price, unit: "علبة" }, { name: sugar.name, qty: 7, price: sugar.price, unit: "كيلو" }], total: 0, paid: 0, debt: 0 },
+    { id: uid(), date: today(11), kind: "sale", customer: "عبدالله الحميري", items: [{ name: oil.name, qty: 4, price: oil.price, unit: "لتر" }, { name: rice.name, qty: 23, price: rice.price, unit: "كيلو" }], total: 0, paid: 0, debt: 0 },
+  ].map((e) => { const t = e.items.reduce((a, i) => a + i.qty * i.price, 0); return { ...e, total: t, paid: e.customer ? 0 : t, debt: e.customer ? t : 0 } as LogEntry; });
+  const salesToday = log.reduce((a, e) => a + e.total, 0);
   return {
-    merchant: m, cashToday: Math.round(45000 * k), salesToday: Math.round(78000 * k), salesYesterday: Math.round(69000 * k),
-    products: [rice, sugar, P("تونة الغواص", 1200, 40, 12, "علبة", 30, 26), P("حليب الممتاز", 3500, 9, 10, "علبة", 14, 12), P("زيت", 9000, 14, 6, "لتر", 6, 7), P("شاي الكبوس", 2500, 25, 8, "باكت", 2, 11)],
+    merchant: m, cashToday: log.reduce((a, e) => a + e.paid, 0), salesToday, salesYesterday: Math.round(salesToday * 0.88), log,
+    products: [rice, sugar, tuna, P("حليب الممتاز", "علبة", 3500, undefined, 9, 10, 14, 12), oil, P("شاي الكبوس", "باكت", 2500, undefined, 25, 8, 2, 11)],
     customers: [
-      { id: uid(), name: "أبو صقر", phone: "777123456", balance: Math.round(58000 * k), txns: [{ id: uid(), date: d(3), kind: "sale", items: [{ name: "رز الشعلان", qty: 1, price: rice.price }, { name: "سكر", qty: 1, price: sugar.price }], total: rice.price + sugar.price, paid: rice.price + sugar.price - Math.round(58000 * k), debt: Math.round(58000 * k) }] },
-      { id: uid(), name: "عبدالله الحميري", balance: Math.round(15500 * k), txns: [{ id: uid(), date: d(6), kind: "sale", items: [{ name: "زيت", qty: 1, price: Math.round(9000 * k) }], total: Math.round(9000 * k), paid: 0, debt: Math.round(9000 * k) }] },
-      { id: uid(), name: "أم مراد", balance: Math.round(7000 * k), txns: [] },
+      { id: uid(), name: "أبو صقر", phone: "777123456", balance: r(58000), txns: [{ id: uid(), date: d(3), kind: "sale", items: [{ name: rice.name, qty: 1, price: rice.bulk!.price, unit: "قطمة" }, { name: sugar.name, qty: 20, price: sugar.price, unit: "كيلو" }], total: rice.bulk!.price + 20 * sugar.price, paid: rice.bulk!.price + 20 * sugar.price - r(58000), debt: r(58000) }] },
+      { id: uid(), name: "عبدالله الحميري", balance: r(15500) + log[1]!.debt, txns: [{ id: uid(), date: log[1]!.date, kind: "sale", items: log[1]!.items, total: log[1]!.total, paid: 0, debt: log[1]!.debt }] },
+      { id: uid(), name: "أم مراد", balance: r(7000), txns: [] },
     ],
   };
 }
 
-export const emptyShop = (m: Merchant | null): State => ({ merchant: m, products: [], customers: [], cashToday: 0, salesToday: 0, salesYesterday: 0 });
+export const emptyShop = (m: Merchant | null): State => ({ merchant: m, products: [], customers: [], cashToday: 0, salesToday: 0, salesYesterday: 0, log: [] });

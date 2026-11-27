@@ -60,7 +60,7 @@ function Debts() {
                 {c.txns.map((t) => (
                   <li key={t.id} className="rounded-2xl border p-3 text-sm">
                     <div className="flex justify-between"><span className="font-semibold">{t.kind === "sale" ? "مبيعة" : "سداد"}</span><span className="text-xs text-muted-foreground">{new Date(t.date).toLocaleDateString("ar-EG")}</span></div>
-                    {t.items.map((i, k) => <p key={k} className="text-muted-foreground">{i.qty} × {i.name} — {fmt(i.qty * i.price)}</p>)}
+                    {t.items.map((i, k) => <p key={k} className="text-muted-foreground">{i.qty} {i.unit ?? "×"} {i.name} — {fmt(i.qty * i.price)}</p>)}
                     <p className="mt-1">{t.kind === "sale" ? <>كاش {fmt(t.paid)} · <span className="font-semibold text-accent-foreground">آجل {fmt(t.debt)}</span></> : <span className="font-semibold text-success">دفع {fmt(t.paid)}</span>}</p>
                   </li>
                 ))}

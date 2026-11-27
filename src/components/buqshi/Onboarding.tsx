@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { setState } from "@/lib/store";
-import { demoState, type Merchant, type Region } from "@/lib/ledger";
+import { demoState, emptyShop, type Merchant, type Region } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
 export function Onboarding() {
@@ -20,7 +20,7 @@ export function Onboarding() {
   };
   const start = (demo: boolean) => {
     const m = build(); if (!m) return;
-    setState(demo ? demoState(m) : { merchant: m, products: [], customers: [], cashToday: 0, salesToday: 0, salesYesterday: 0 });
+    setState(demo ? demoState(m) : emptyShop(m));
   };
   return (
     <div className="mx-auto min-h-screen max-w-md px-5 pb-10">
@@ -46,8 +46,8 @@ export function Onboarding() {
           </div>
         </div>
         {err && <p className="text-sm text-destructive">{err}</p>}
-        <Button size="lg" className="h-12 w-full bg-brand text-base text-brand-foreground hover:bg-brand/90" onClick={() => start(true)}>ابدأ ببضاعة تجريبية جاهزة</Button>
-        <Button size="lg" variant="outline" className="h-12 w-full" onClick={() => start(false)}>ابدأ بدفتر فارغ</Button>
+        <Button size="lg" className="h-12 w-full bg-brand text-base text-brand-foreground hover:bg-brand/90" onClick={() => start(false)}>ابدأ</Button>
+        <button type="button" className="mx-auto block text-xs text-muted-foreground underline" onClick={() => start(true)}>جرّب التطبيق بنسخة تجريبية</button>
       </div>
     </div>
   );

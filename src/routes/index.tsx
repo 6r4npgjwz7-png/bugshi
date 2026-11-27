@@ -1,10 +1,10 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { TrendingUp, TrendingDown, Box, Wallet, HandCoins, AlertTriangle, Lightbulb, Send, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { useStore } from "@/lib/store";
-import { daysLeft, fmt, needsReorder, currency } from "@/lib/ledger";
+import { daysLeft, fmt, needsReorder, currency, stockLabel } from "@/lib/ledger";
 import { askAssistant } from "@/lib/ai.functions";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -40,13 +40,13 @@ function Dashboard() {
   const send = async (question: string) => {
     if (!question.trim()) return;
     setQ(question); setBusy(true); setAnswer("");
-    const snapshot = JSON.stringify({ عملة: cur, مبيعات_اليوم: s.salesToday, كاش_اليوم: s.cashToday, منتجات: s.products.map((p) => ({ الاسم: p.name, السعر: p.price, المخزون: p.stock, مبيع_7أيام: p.sold7d, مبيع_الأسبوع_السابق: p.soldPrev7d })), زبائن: s.customers.map((c) => ({ الاسم: c.name, الدين: c.balance })) });
+    const snapshot = JSON.stringify({ عملة: cur, مبيعات_اليوم: s.salesToday, كاش_اليوم: s.cashToday, منتجات: s.products.map((p) => ({ الاسم: p.name, الوحدة: p.unit, السعر: p.price, ...(p.bulk ? { الوحدة_الكبيرة: p.bulk.unit, سعرها: p.bulk.price, فيها: p.bulk.size } : {}), المخزون: p.stock, مبيع_7أيام: p.sold7d, مبيع_الأسبوع_السابق: p.soldPrev7d })), زبائن: s.customers.map((c) => ({ الاسم: c.name, الدين: c.balance })) });
     try { const r = await ask({ data: { question, snapshot: snapshot.slice(0, 8000) } }); setAnswer("answer" in r && r.answer ? r.answer : r.error ?? ""); }
     catch { setAnswer("تعذر الاتصال بالمساعد"); } finally { setBusy(false); }
   };
 
   const Stat = ({ icon: I, value, label, tone }: { icon: typeof Box; value: string; label: string; tone?: string }) => (
-    <div className="rounded-3xl bg-card p-4 shadow-sm">
+    <div className="h-full rounded-3xl bg-card p-4 shadow-sm transition active:scale-[0.97] hover:ring-2 hover:ring-primary/30">
       <I className={`size-5 ${tone ?? "text-muted-foreground"}`} />
       <p className={`mt-2 text-2xl font-bold ${tone ?? ""}`}>{value}</p>
       <p className="mt-1 text-xs text-muted-foreground">{label}</p>
@@ -60,17 +60,17 @@ function Dashboard() {
         <p className="mt-1 text-sm text-muted-foreground">إليك ملخصاً ذكياً لأداء {s.merchant.shop}</p>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Stat icon={growth >= 0 ? TrendingUp : TrendingDown} value={`${growth >= 0 ? "↑" : "↓"} ${Math.abs(growth)}%`} label="المبيعات مقارنة بالأمس" tone={growth >= 0 ? "text-success" : "text-destructive"} />
-        <Stat icon={Box} value={`${reorder.length} منتجات`} label="تحتاج إلى إعادة طلب" />
-        <Stat icon={HandCoins} value={fmt(debts)} label={`إجمالي الديون بالسوق · ${cur}`} tone="text-accent-foreground" />
-        <Stat icon={Wallet} value={fmt(s.cashToday)} label={`كاش اليوم · ${cur}`} tone="text-primary" />
+        <Link to="/reports"><Stat icon={growth >= 0 ? TrendingUp : TrendingDown} value={`${growth >= 0 ? "↑" : "↓"} ${Math.abs(growth)}%`} label="المبيعات مقارنة بالأمس" tone={growth >= 0 ? "text-success" : "text-destructive"} /></Link>
+        <Link to="/products" search={{ tab: "low" }}><Stat icon={Box} value={`${reorder.length} منتجات`} label="تحتاج إلى إعادة طلب" /></Link>
+        <Link to="/debts"><Stat icon={HandCoins} value={fmt(debts)} label={`إجمالي الديون بالسوق · ${cur}`} tone="text-accent-foreground" /></Link>
+        <Link to="/reports"><Stat icon={Wallet} value={fmt(s.cashToday)} label={`كاش اليوم · ${cur}`} tone="text-primary" /></Link>
       </div>
       <section className="space-y-3">
         <h2 className="font-bold">توصيات المساعد</h2>
         {urgent && (
           <div className="rounded-3xl border bg-card p-4">
             <p className="flex items-center gap-2 font-semibold"><AlertTriangle className="size-4 text-brand" />{urgent.name}</p>
-            <p className="mt-2 text-sm leading-7">قد تنفد الكمية خلال {Math.max(1, Math.round(daysLeft(urgent)))} أيام بناءً على معدل السحب ({fmt(urgent.sold7d)} {urgent.unit} أسبوعياً، المتبقي {fmt(urgent.stock)}). اطلب من المورد الآن.</p>
+            <p className="mt-2 text-sm leading-7">قد تنفد الكمية خلال {Math.max(1, Math.round(daysLeft(urgent)))} أيام بناءً على معدل السحب ({fmt(urgent.sold7d)} {urgent.unit} أسبوعياً، المتبقي {stockLabel(urgent)}). اطلب من المورد الآن.</p>
           </div>
         )}
         {stale && stale.sold7d < stale.soldPrev7d && (

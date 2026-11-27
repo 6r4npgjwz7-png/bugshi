@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import type { State } from "./ledger";
 
 const KEY = "buqshi-state-v1";
-const empty: State = { merchant: null, products: [], customers: [], cashToday: 0, salesToday: 0, salesYesterday: 0 };
+const empty: State = { merchant: null, products: [], customers: [], cashToday: 0, salesToday: 0, salesYesterday: 0, log: [] };
 let state: State = empty;
 let loaded = false;
 const subs = new Set<() => void>();

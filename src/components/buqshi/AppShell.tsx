@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Home, BookUser, Package, Mic, Pencil, Settings } from "lucide-react";
+import { Home, BookUser, Package, Mic, Pencil, Settings, FileText, X } from "lucide-react";
+import { Splash } from "./Splash";
 import { SettingsSheet } from "./SettingsSheet";
 import logo from "@/assets/buqshi_mark.png.asset.json";
 import { useStore, setState } from "@/lib/store";
@@ -18,16 +19,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [rateOpen, setRateOpen] = useState(false);
   const [rate, setRate] = useState("");
   const [settings, setSettings] = useState(false);
-  if (!hydrated) return <div className="min-h-screen bg-background" />;
-  if (!s.merchant) return <Onboarding />;
+  const [splash, setSplash] = useState(true);
+  const [tip, setTip] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSplash(false), 1900); return () => clearTimeout(t); }, []);
+  useEffect(() => { if (hydrated && s.merchant) setTip(localStorage.getItem("buqshi-mic-tip") !== "1"); }, [hydrated, s.merchant]);
+  const closeTip = () => { localStorage.setItem("buqshi-mic-tip", "1"); setTip(false); };
+  if (!hydrated) return <Splash />;
+  if (!s.merchant) return <>{splash && <Splash />}<Onboarding /></>;
   const m = s.merchant;
   const nav = [
     { to: "/" as const, label: "الرئيسية", icon: Home },
     { to: "/debts" as const, label: "الديون", icon: BookUser },
     { to: "/products" as const, label: "المنتجات", icon: Package },
+    { to: "/reports" as const, label: "التقارير", icon: FileText },
   ];
   return (
-    <div className="mx-auto min-h-screen max-w-md bg-background pb-28">
+    <div className="mx-auto min-h-screen max-w-md bg-background pb-32">
+      {splash && <Splash />}
       <header className="sticky top-0 z-30 border-b bg-background/90 px-4 py-2 backdrop-blur">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
           <div className="flex min-w-0 items-center gap-2">
@@ -48,15 +56,24 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
       <main className="px-4 pt-4">{children}</main>
 
-      <button aria-label="تسجيل مبيعة بالصوت" onClick={() => setPos(true)} className="fixed bottom-20 left-1/2 z-40 flex size-16 -translate-x-1/2 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-xl ring-4 ring-background transition active:scale-95">
+      {tip && (
+        <div role="status" className="fixed bottom-44 left-1/2 z-40 w-64 rounded-2xl bg-foreground p-3 text-sm text-background shadow-xl" style={{ animation: "tip-bob 2s ease-in-out infinite" }}>
+          <button aria-label="إغلاق" onClick={closeTip} className="absolute end-2 top-2 opacity-70"><X className="size-4" /></button>
+          <p className="pe-5 font-semibold">سجّل بصوتك من هنا 🎙️</p>
+          <p className="mt-1 text-xs opacity-80">اضغط وقل مثلاً: «سجل على أبو صقر كيلو سكر»</p>
+          <span className="absolute -bottom-1.5 left-1/2 size-3 -translate-x-1/2 rotate-45 bg-foreground" />
+        </div>
+      )}
+      <span className="pointer-events-none fixed bottom-[9.25rem] left-1/2 z-40 -translate-x-1/2 whitespace-nowrap rounded-full bg-brand/15 px-2.5 py-0.5 text-[11px] font-semibold text-brand">سجّل بصوتك</span>
+      <button aria-label="تسجيل بالصوت" onClick={() => { closeTip(); setPos(true); }} className="fixed bottom-20 left-1/2 z-40 flex size-16 -translate-x-1/2 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-xl ring-4 ring-background transition active:scale-95">
         <Mic className="size-7" />
       </button>
       <nav className="fixed inset-x-0 bottom-0 z-30 mx-auto max-w-md border-t bg-card">
-        <div className="grid grid-cols-3">
-          {nav.map((n) => (
-            <Link key={n.to} to={n.to} className="flex flex-col items-center gap-0.5 py-2.5 text-xs text-muted-foreground" activeProps={{ className: "text-primary font-semibold" }} activeOptions={{ exact: true }}>
+        <div className="grid grid-cols-[1fr_1fr_4.5rem_1fr_1fr]">
+          {nav.map((n, i) => (<Fragment key={n.to}>{i === 2 && <span />}
+            <Link to={n.to} className="flex flex-col items-center gap-0.5 py-2.5 text-xs text-muted-foreground" activeProps={{ className: "text-primary font-semibold" }} activeOptions={{ exact: true }}>
               <n.icon className="size-5" />{n.label}
-            </Link>
+            </Link></Fragment>
           ))}
         </div>
       </nav>

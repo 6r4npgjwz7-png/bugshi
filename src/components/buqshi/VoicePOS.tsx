@@ -1,32 +1,46 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
-import { Mic, Square, Loader2, Trash2, Sparkles } from "lucide-react";
+import { Mic, Square, Loader2, Trash2, Sparkles, ShoppingCart, HandCoins, PackagePlus, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { parseSale, transcribeVoice } from "@/lib/ai.functions";
+import { parsePayment, parseRestock, parseSale, transcribeVoice } from "@/lib/ai.functions";
 import { useStore, setState } from "@/lib/store";
-import { applySale, findProduct, fmt, saleTotal, type Sale } from "@/lib/ledger";
+import { applyPayment, applyRestock, applySale, currency, findProduct, fmt, norm, pickUnit, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
-const EXAMPLE = "سجل على أبو صقر قطمة رز الشعلان بـ 32 ألف وخمس علب تونة، دفع 20 ألف كاش والباقي آجل";
+type Mode = "sale" | "payment" | "restock";
+const MODES = [
+  { id: "sale" as const, title: "بيع", sub: "كاش أو دين على زبون", icon: ShoppingCart, example: "سجل على أبو صقر 2 كيلو رز الشعلان وخمس علب تونة، دفع 3 آلاف والباقي آجل" },
+  { id: "payment" as const, title: "تسديد دين", sub: "زبون سدد من اللي عليه", icon: HandCoins, example: "أبو صقر سدد عشرة آلاف" },
+  { id: "restock" as const, title: "إضافة بضاعة", sub: "بضاعة وصلت للمحل", icon: PackagePlus, example: "وصلني قطمتين رز الشعلان وكرتون تونة" },
+];
 
+const Num = ({ label, value, onChange }: { label: string; value: number | string; onChange: (v: string) => void }) => (
+  <label className="text-xs">{label}<Input inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} /></label>
+);
 
 export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const s = useStore();
   const parse = useServerFn(parseSale);
+  const parsePay = useServerFn(parsePayment);
+  const parseStock = useServerFn(parseRestock);
+  const transcribe = useServerFn(transcribeVoice);
+  const [mode, setMode] = useState<Mode | null>(null);
   const [text, setText] = useState("");
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [sale, setSale] = useState<Sale | null>(null);
-  const transcribe = useServerFn(transcribeVoice);
   const [transcribing, setTranscribing] = useState(false);
+  const [sale, setSale] = useState<Sale | null>(null);
+  const [pay, setPay] = useState<{ customerId: string; amount: number } | null>(null);
+  const [stock, setStock] = useState<RestockItem[] | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
 
-  useEffect(() => { if (!open) { if (rec.current?.state === "recording") rec.current.stop(); setSale(null); setText(""); } }, [open]);
+  const reset = () => { setSale(null); setPay(null); setStock(null); setText(""); };
+  useEffect(() => { if (!open) { if (rec.current?.state === "recording") rec.current.stop(); reset(); setMode(null); } }, [open]);
 
   const toggleMic = async () => {
     if (rec.current?.state === "recording") { rec.current.stop(); return; }
@@ -53,75 +67,189 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
     rec.current = r; r.start(); setListening(true);
   };
 
+  const productsCtx = s.products.map((p) => ({ name: p.name, unit: p.unit, price: p.price, ...(p.bulk ? { bulkUnit: p.bulk.unit, bulkPrice: p.bulk.price } : {}) }));
+
   const analyze = async () => {
-    if (!text.trim()) return;
+    if (!text.trim() || !mode) return;
     setBusy(true);
     try {
-      const res = await parse({ data: { text, products: s.products.map((p) => ({ name: p.name, price: p.price })), customers: s.customers.map((c) => c.name) } });
-      if ("error" in res) { toast.error(res.error); return; }
-      setSale({ customer: res.sale.customer, paid: res.sale.paid, items: res.sale.items.map((i) => { const p = findProduct(s.products, i.name); return { name: p?.name ?? i.name, qty: i.qty, price: i.price || p?.price || 0, productId: p?.id }; }) });
+      if (mode === "sale") {
+        const res = await parse({ data: { text, products: productsCtx, customers: s.customers.map((c) => c.name) } });
+        if ("error" in res) { toast.error(res.error); return; }
+        setSale({ customer: res.sale.customer, paid: res.sale.paid, items: res.sale.items.map((i) => {
+          const p = findProduct(s.products, i.name);
+          if (!p) return { name: i.name, qty: i.qty, price: i.price, unit: i.unit || "حبة", size: 1 };
+          const u = pickUnit(p, i.unit);
+          return { name: p.name, qty: i.qty, price: i.price || u.price, unit: u.unit, size: u.size, productId: p.id };
+        }) });
+      } else if (mode === "payment") {
+        const res = await parsePay({ data: { text, customers: s.customers.map((c) => c.name) } });
+        if ("error" in res) { toast.error(res.error); return; }
+        const c = s.customers.find((x) => norm(x.name) === norm(res.payment.customer)) ?? s.customers.find((x) => norm(x.name).includes(norm(res.payment.customer)) && res.payment.customer.trim());
+        setPay({ customerId: c?.id ?? "", amount: res.payment.amount });
+      } else {
+        const res = await parseStock({ data: { text, products: productsCtx } });
+        if ("error" in res) { toast.error(res.error); return; }
+        setStock(res.items.map((i) => {
+          const p = findProduct(s.products, i.name);
+          if (p) return { name: p.name, qty: i.qty, inBulk: !!p.bulk && pickUnit(p, i.unit).size > 1, productId: p.id, unit: p.unit, price: p.price };
+          const big = /قطم|كيس|كرتون|دب|شوال/.test(i.unit);
+          return { name: i.name, qty: i.qty, inBulk: big, unit: big ? "كيلو" : i.unit || "حبة", price: 0, bulk: big ? { unit: i.unit, price: 0, size: 0 } : undefined };
+        }));
+      }
     } catch { toast.error("تعذر التحليل، حاول مرة أخرى"); } finally { setBusy(false); }
   };
 
-  const confirm = () => {
-    if (!sale) return;
-    if (sale.items.some((i) => !i.productId && i.price <= 0)) { toast.error("حدد سعر الأصناف الجديدة"); return; }
-    setState((st) => applySale(st, sale));
-    toast.success("تم قيد المبيعة وتحديث المخزون");
-    onOpenChange(false);
+  const done = (msg: string) => { toast.success(msg); onOpenChange(false); };
+  const cur = s.merchant ? currency(s.merchant.region) : "";
+
+  const unitToggle = (p: Product, active: string, pick: (u: { unit: string; price: number; size: number }) => void) => unitOptions(p).length > 1 && (
+    <div className="flex gap-1">
+      {unitOptions(p).map((o) => (
+        <button key={o.unit} type="button" onClick={() => pick(o)} className={cn("rounded-full border px-3 py-1 text-xs", active === o.unit ? "border-primary bg-primary text-primary-foreground" : "bg-card")}>{o.unit}</button>
+      ))}
+    </div>
+  );
+
+  const body = () => {
+    if (!mode) return (
+      <div className="space-y-3 px-4 pb-6">
+        <p className="text-sm text-muted-foreground">أيش تبغى تسجّل؟</p>
+        {MODES.map((m) => (
+          <button key={m.id} onClick={() => setMode(m.id)} className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-2xl border-2 bg-card p-4 text-start transition active:scale-[0.98] hover:border-primary">
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><m.icon className="size-6" /></span>
+            <span className="min-w-0"><span className="block font-bold">{m.title}</span><span className="block text-xs text-muted-foreground">{m.sub}</span></span>
+          </button>
+        ))}
+      </div>
+    );
+
+    if (sale) {
+      const total = saleTotal(sale); const debt = Math.max(0, total - sale.paid);
+      const upd = (i: number, patch: Partial<Sale["items"][number]>) => setSale({ ...sale, items: sale.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
+      const confirm = () => {
+        if (sale.items.some((i) => !i.productId && i.price <= 0)) { toast.error("حدد سعر الأصناف الجديدة"); return; }
+        setState((st) => applySale(st, sale)); done("تم قيد المبيعة وتحديث المخزون");
+      };
+      return (
+        <div className="space-y-4 px-4 pb-6">
+          <div className="space-y-1.5"><label className="text-xs text-muted-foreground">الزبون (اتركه فارغاً للبيع النقدي)</label><Input value={sale.customer} onChange={(e) => setSale({ ...sale, customer: e.target.value })} /></div>
+          {sale.items.map((it, i) => {
+            const p = it.productId ? s.products.find((x) => x.id === it.productId) : undefined;
+            return (
+              <div key={i} className="space-y-2 rounded-2xl border bg-card p-3">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                  <p className="truncate font-semibold">{it.name} {!it.productId && <Badge className="ms-1 bg-accent text-accent-foreground">صنف جديد</Badge>}</p>
+                  <button aria-label="حذف" onClick={() => setSale({ ...sale, items: sale.items.filter((_, j) => j !== i) })}><Trash2 className="size-4 text-muted-foreground" /></button>
+                </div>
+                {p && unitToggle(p, it.unit, (o) => upd(i, { unit: o.unit, price: o.price, size: o.size }))}
+                <div className="grid grid-cols-3 gap-2">
+                  <Num label={`الكمية (${it.unit})`} value={it.qty} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
+                  <Num label={`سعر ال${it.unit}`} value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0 })} />
+                  <div className="flex flex-col justify-end text-xs"><span className="text-muted-foreground">المجموع</span><span className="py-2 font-bold">{fmt(it.qty * it.price)}</span></div>
+                </div>
+              </div>
+            );
+          })}
+          <div className="grid grid-cols-3 gap-2 rounded-2xl bg-secondary p-3 text-center">
+            <div><p className="text-xs text-muted-foreground">الإجمالي</p><p className="font-bold">{fmt(total)}</p></div>
+            <div><p className="text-xs text-muted-foreground">كاش</p><Input className="h-8 text-center" inputMode="numeric" value={sale.paid} onChange={(e) => setSale({ ...sale, paid: Number(e.target.value) || 0 })} /></div>
+            <div><p className="text-xs text-muted-foreground">آجل (دين)</p><p className="font-bold text-accent-foreground">{fmt(debt)}</p></div>
+          </div>
+          {debt > 0 && !sale.customer.trim() && <p className="text-xs text-destructive">حدد اسم الزبون لقيد الدين</p>}
+          <Button className="h-12 w-full text-base" disabled={sale.items.length === 0 || (debt > 0 && !sale.customer.trim())} onClick={confirm}>تأكيد وقيد المبيعة · {fmt(total)} {cur}</Button>
+          <Button variant="ghost" className="w-full" onClick={() => setSale(null)}>رجوع للتعديل</Button>
+        </div>
+      );
+    }
+
+    if (pay) {
+      const c = s.customers.find((x) => x.id === pay.customerId);
+      return (
+        <div className="space-y-4 px-4 pb-6">
+          <label className="block space-y-1.5 text-xs text-muted-foreground">الزبون
+            <select className="block h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground" value={pay.customerId} onChange={(e) => setPay({ ...pay, customerId: e.target.value })}>
+              <option value="">اختر الزبون</option>
+              {s.customers.map((x) => <option key={x.id} value={x.id}>{x.name} — عليه {fmt(x.balance)}</option>)}
+            </select>
+          </label>
+          <Num label="المبلغ المسدد" value={pay.amount} onChange={(v) => setPay({ ...pay, amount: Number(v) || 0 })} />
+          {c && <p className="rounded-2xl bg-secondary p-3 text-sm">الباقي على {c.name} بعد السداد: <b>{fmt(Math.max(0, c.balance - pay.amount))} {cur}</b></p>}
+          <Button className="h-12 w-full text-base" disabled={!c || pay.amount <= 0} onClick={() => { setState((st) => applyPayment(st, pay.customerId, pay.amount)); done("تم تسجيل السداد"); }}>تأكيد السداد · {fmt(pay.amount)} {cur}</Button>
+          <Button variant="ghost" className="w-full" onClick={() => setPay(null)}>رجوع للتعديل</Button>
+        </div>
+      );
+    }
+
+    if (stock) {
+      const upd = (i: number, patch: Partial<RestockItem>) => setStock(stock.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+      const invalid = stock.some((i) => !i.productId && (i.price <= 0 || (i.bulk && (i.bulk.price <= 0 || i.bulk.size <= 0))));
+      return (
+        <div className="space-y-3 px-4 pb-6">
+          {stock.map((it, i) => {
+            const p = it.productId ? s.products.find((x) => x.id === it.productId) : undefined;
+            const shown = it.inBulk ? (p?.bulk?.unit ?? it.bulk?.unit ?? "") : (p?.unit ?? it.unit);
+            return (
+              <div key={i} className="space-y-2 rounded-2xl border bg-card p-3">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                  <p className="truncate font-semibold">{it.name} {!p && <Badge className="ms-1 bg-accent text-accent-foreground">صنف جديد</Badge>}</p>
+                  <button aria-label="حذف" onClick={() => setStock(stock.filter((_, j) => j !== i))}><Trash2 className="size-4 text-muted-foreground" /></button>
+                </div>
+                {p ? unitToggle(p, shown, (o) => upd(i, { inBulk: o.size > 1 })) : null}
+                {!p && (
+                  <div className="space-y-2 rounded-xl bg-muted p-2">
+                    <p className="text-xs text-muted-foreground">حدد أسعار البيع بنفسك</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-xs">الوحدة الصغيرة<Input value={it.unit} onChange={(e) => upd(i, { unit: e.target.value })} /></label>
+                      <Num label={`سعر ال${it.unit || "وحدة"}`} value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0 })} />
+                    </div>
+                    {it.bulk ? (
+                      <div className="grid grid-cols-3 gap-2">
+                        <label className="text-xs">الوحدة الكبيرة<Input value={it.bulk.unit} onChange={(e) => upd(i, { bulk: { ...it.bulk!, unit: e.target.value } })} /></label>
+                        <Num label="سعرها" value={it.bulk.price} onChange={(v) => upd(i, { bulk: { ...it.bulk!, price: Number(v) || 0 } })} />
+                        <Num label={`كم ${it.unit} فيها`} value={it.bulk.size} onChange={(v) => upd(i, { bulk: { ...it.bulk!, size: Number(v) || 0 } })} />
+                      </div>
+                    ) : <button className="text-xs text-primary underline" onClick={() => upd(i, { bulk: { unit: "قطمة", price: 0, size: 0 } })}>+ يُباع كمان بوحدة كبيرة (قطمة، كيس، كرتون)</button>}
+                    {it.bulk && <div className="flex gap-1">{[false, true].map((b) => <button key={String(b)} onClick={() => upd(i, { inBulk: b })} className={cn("rounded-full border px-3 py-1 text-xs", it.inBulk === b ? "border-primary bg-primary text-primary-foreground" : "bg-card")}>الكمية بال{b ? it.bulk!.unit : it.unit}</button>)}</div>}
+                  </div>
+                )}
+                <Num label={`الكمية الواصلة (${shown})`} value={it.qty} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
+              </div>
+            );
+          })}
+          {invalid && <p className="text-xs text-destructive">اكتب أسعار الأصناف الجديدة</p>}
+          <Button className="h-12 w-full text-base" disabled={stock.length === 0 || invalid} onClick={() => { setState((st) => applyRestock(st, stock)); done("تمت إضافة البضاعة للمخزون"); }}>تأكيد وإضافة للمخزون</Button>
+          <Button variant="ghost" className="w-full" onClick={() => setStock(null)}>رجوع للتعديل</Button>
+        </div>
+      );
+    }
+
+    const m = MODES.find((x) => x.id === mode)!;
+    return (
+      <div className="space-y-4 px-4 pb-6">
+        <button className="flex items-center gap-1 text-xs text-muted-foreground" onClick={() => { setMode(null); setText(""); }}><ArrowRight className="size-3" /> تغيير نوع العملية</button>
+        <div className="flex flex-col items-center gap-2 py-2">
+          <button onClick={() => void toggleMic()} disabled={transcribing} aria-label={listening ? "إيقاف التسجيل" : "ابدأ التسجيل"} className={cn("flex size-24 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-lg transition", listening && "animate-pulse ring-8 ring-brand/30")}>
+            {transcribing ? <Loader2 className="size-10 animate-spin" /> : listening ? <Square className="size-9" /> : <Mic className="size-10" />}
+          </button>
+          <p className="text-sm text-muted-foreground">{transcribing ? "جاري تحويل صوتك إلى كلام..." : listening ? "أسمعك... تكلم بطبيعتك ثم اضغط للإيقاف" : "اضغط وتكلم، أو اكتب الجملة"}</p>
+        </div>
+        <div className="rounded-2xl bg-secondary p-3 text-sm"><p className="text-xs text-muted-foreground">قل مثلاً:</p><p className="mt-1">«{m.example}»</p></div>
+        <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder="الكلام يظهر هنا، وتقدر تكتب بنفسك" />
+        {!text && <button className="text-xs text-primary underline" onClick={() => setText(m.example)}>جرّب المثال</button>}
+        <Button className="h-12 w-full text-base" disabled={!text.trim() || busy} onClick={analyze}>
+          {busy ? <Loader2 className="size-5 animate-spin" /> : <Sparkles className="size-5" />} حلّل الجملة
+        </Button>
+      </div>
+    );
   };
 
-  const cur = s.merchant?.region === "south" ? "ر.ي" : "ر.ي";
-  const total = sale ? saleTotal(sale) : 0;
-  const debt = Math.max(0, total - (sale?.paid ?? 0));
-  const upd = (i: number, k: "qty" | "price", v: number) => sale && setSale({ ...sale, items: sale.items.map((it, j) => (j === i ? { ...it, [k]: v } : it)) });
-
+  const title = mode ? `${MODES.find((x) => x.id === mode)!.title} بالصوت` : "المحاسب الصوتي";
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" dir="rtl" className="mx-auto max-h-[92vh] max-w-md overflow-y-auto rounded-t-3xl">
-        <SheetHeader><SheetTitle className="text-start">المحاسب الصوتي</SheetTitle></SheetHeader>
-        {!sale ? (
-          <div className="space-y-4 px-4 pb-6">
-            <div className="flex flex-col items-center gap-2 py-2">
-              <button onClick={() => void toggleMic()} disabled={transcribing} aria-label={listening ? "إيقاف التسجيل" : "ابدأ التسجيل"} className={cn("flex size-24 items-center justify-center rounded-full bg-brand text-brand-foreground shadow-lg transition", listening && "animate-pulse ring-8 ring-brand/30")}>
-                {transcribing ? <Loader2 className="size-10 animate-spin" /> : listening ? <Square className="size-9" /> : <Mic className="size-10" />}
-              </button>
-              <p className="text-sm text-muted-foreground">{transcribing ? "جاري تحويل صوتك إلى كلام..." : listening ? "أسمعك... تكلم بطبيعتك ثم اضغط للإيقاف" : "اضغط وتكلم، أو اكتب الجملة"}</p>
-            </div>
-            <Textarea rows={3} value={text} onChange={(e) => setText(e.target.value)} placeholder={EXAMPLE} />
-            {!text && <button className="text-xs text-primary underline" onClick={() => setText(EXAMPLE)}>جرّب المثال</button>}
-            <Button className="h-12 w-full text-base" disabled={!text.trim() || busy} onClick={analyze}>
-              {busy ? <Loader2 className="size-5 animate-spin" /> : <Sparkles className="size-5" />} حلّل الجملة
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-4 px-4 pb-6">
-            <div className="space-y-1.5"><label className="text-xs text-muted-foreground">الزبون (اتركه فارغاً للبيع النقدي)</label><Input value={sale.customer} onChange={(e) => setSale({ ...sale, customer: e.target.value })} /></div>
-            <div className="space-y-2">
-              {sale.items.map((it, i) => (
-                <div key={i} className="rounded-2xl border bg-card p-3">
-                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                    <p className="truncate font-semibold">{it.name} {!it.productId && <Badge className="ms-1 bg-accent text-accent-foreground">صنف جديد</Badge>}</p>
-                    <button aria-label="حذف" onClick={() => setSale({ ...sale, items: sale.items.filter((_, j) => j !== i) })}><Trash2 className="size-4 text-muted-foreground" /></button>
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 text-xs">
-                    <label>الكمية<Input inputMode="numeric" value={it.qty} onChange={(e) => upd(i, "qty", Number(e.target.value) || 0)} /></label>
-                    <label>سعر الوحدة<Input inputMode="numeric" value={it.price} onChange={(e) => upd(i, "price", Number(e.target.value) || 0)} /></label>
-                    <div className="flex flex-col justify-end"><span className="text-muted-foreground">المجموع</span><span className="py-2 font-bold">{fmt(it.qty * it.price)}</span></div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-3 gap-2 rounded-2xl bg-secondary p-3 text-center">
-              <div><p className="text-xs text-muted-foreground">الإجمالي</p><p className="font-bold">{fmt(total)}</p></div>
-              <div><p className="text-xs text-muted-foreground">كاش</p><Input className="h-8 text-center" inputMode="numeric" value={sale.paid} onChange={(e) => setSale({ ...sale, paid: Number(e.target.value) || 0 })} /></div>
-              <div><p className="text-xs text-muted-foreground">آجل (دين)</p><p className="font-bold text-accent-foreground">{fmt(debt)}</p></div>
-            </div>
-            {debt > 0 && !sale.customer.trim() && <p className="text-xs text-destructive">حدد اسم الزبون لقيد الدين</p>}
-            <Button className="h-12 w-full text-base" disabled={sale.items.length === 0 || (debt > 0 && !sale.customer.trim())} onClick={confirm}>تأكيد وقيد المبيعة · {fmt(total)} {cur}</Button>
-            <Button variant="ghost" className="w-full" onClick={() => setSale(null)}>رجوع للتعديل</Button>
-          </div>
-        )}
+        <SheetHeader><SheetTitle className="text-start">{title}</SheetTitle></SheetHeader>
+        {body()}
       </SheetContent>
     </Sheet>
   );

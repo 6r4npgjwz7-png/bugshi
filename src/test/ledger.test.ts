@@ -1,26 +1,58 @@
 import { describe, it, expect } from "vitest";
-import { applySale, applyPayment, type State } from "@/lib/ledger";
+import { applySale, applyPayment, applyRestock, dayReport, stockLabel, type State } from "@/lib/ledger";
 
 const base: State = {
-  merchant: null, cashToday: 0, salesToday: 0, salesYesterday: 0,
-  products: [{ id: "r", name: "رز الشعلان", price: 32000, stock: 5, minStock: 2, unit: "قطمة", sold7d: 0, soldPrev7d: 0 }],
+  merchant: null, cashToday: 0, salesToday: 0, salesYesterday: 0, log: [],
+  products: [{ id: "r", name: "رز الشعلان", price: 1000, unit: "كيلو", bulk: { unit: "قطمة", price: 32000, size: 40 }, stock: 200, minStock: 40, sold7d: 0, soldPrev7d: 0 }],
   customers: [{ id: "a", name: "أبو صقر", balance: 10000, txns: [] }],
 };
+const kg = (qty: number) => ({ name: "رز الشعلان", qty, price: 1000, unit: "كيلو", size: 1, productId: "r" });
+const bag = (qty: number) => ({ name: "رز الشعلان", qty, price: 32000, unit: "قطمة", size: 40, productId: "r" });
 
 describe("ledger", () => {
-  it("records cash paid and the remainder as customer debt, deducting stock", () => {
-    const s = applySale(base, { customer: "ابو صقر", paid: 20000, items: [{ name: "رز الشعلان", qty: 1, price: 32000 }, { name: "تونة", qty: 5, price: 1200 }] });
+  it("records cash paid and the remainder as customer debt", () => {
+    const s = applySale(base, { customer: "ابو صقر", paid: 20000, items: [bag(1), { name: "تونة", qty: 5, price: 1200, unit: "علبة", size: 1 }] });
     expect(s.cashToday).toBe(20000);
     expect(s.customers[0]?.balance).toBe(10000 + 18000);
-    expect(s.products.find((p) => p.id === "r")?.stock).toBe(4);
   });
-  it("adds an unknown product to inventory at the given price", () => {
-    const s = applySale(base, { customer: "", paid: 6000, items: [{ name: "تونة", qty: 5, price: 1200 }] });
+  it("selling 2 kilo takes 2 kilo from stock at the kilo price", () => {
+    const s = applySale(base, { customer: "", paid: 2000, items: [kg(2)] });
+    expect(s.products[0]?.stock).toBe(198);
+    expect(s.salesToday).toBe(2000);
+  });
+  it("selling one قطمة takes its full size from stock at the قطمة price", () => {
+    const s = applySale(base, { customer: "", paid: 32000, items: [bag(1)] });
+    expect(s.products[0]?.stock).toBe(160);
+    expect(s.salesToday).toBe(32000);
+  });
+  it("shows stock as big units plus leftover kilos", () => {
+    expect(stockLabel({ ...base.products[0]!, stock: 78 })).toBe(`${(1).toLocaleString("ar-EG")} قطمة و${(38).toLocaleString("ar-EG")} كيلو`);
+  });
+  it("adds an unknown product at the price given", () => {
+    const s = applySale(base, { customer: "", paid: 6000, items: [{ name: "تونة", qty: 5, price: 1200, unit: "علبة", size: 1 }] });
     expect(s.products.find((p) => p.name === "تونة")?.price).toBe(1200);
   });
   it("payment reduces debt and adds cash", () => {
     const s = applyPayment(base, "a", 4000);
     expect(s.customers[0]?.balance).toBe(6000);
     expect(s.cashToday).toBe(4000);
+  });
+  it("restock in قطمة adds its size; new product keeps both merchant prices", () => {
+    const s = applyRestock(base, [
+      { name: "رز الشعلان", qty: 2, inBulk: true, productId: "r", unit: "كيلو", price: 0 },
+      { name: "سكر", qty: 1, inBulk: true, unit: "كيلو", price: 1100, bulk: { unit: "كيس", price: 52000, size: 50 } },
+    ]);
+    expect(s.products[0]?.stock).toBe(280);
+    const sugar = s.products.find((p) => p.name === "سكر");
+    expect(sugar?.stock).toBe(50);
+    expect(sugar?.price).toBe(1100);
+    expect(sugar?.bulk?.price).toBe(52000);
+  });
+  it("day report splits sales into cash and credit and counts collections", () => {
+    const now = new Date(); const iso = now.toISOString();
+    let s = applySale(base, { customer: "أبو صقر", paid: 10000, items: [bag(1)] }, iso);
+    s = applyPayment(s, "a", 5000, iso);
+    const r = dayReport(s.log, `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`);
+    expect(r.sales).toBe(32000); expect(r.cash).toBe(10000); expect(r.credit).toBe(22000); expect(r.collected).toBe(5000);
   });
 });

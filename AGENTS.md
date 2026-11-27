@@ -33,6 +33,6 @@ use the editor.
 - Shop data (merchant, products, customers) lives in browser localStorage via src/lib/store.ts — chosen for a fast single-device demo; move to Lovable Cloud when accounts are needed.
 - Sale/payment math lives in pure functions in src/lib/ledger.ts with tests in src/test/ledger.test.ts — keeps money rules testable.
 - AI calls go through src/lib/ai.functions.ts: sale parsing + assistant on openai/gpt-6-astra (Responses); voice is recorded with MediaRecorder and transcribed server-side with openai/gpt-transcribe (browser speech recognition was unreliable in the preview frame).
-- Products have a small unit (price/stock in it) and optional `bulk` {unit, price, size}; the merchant types both prices — never derive one from the other (user rule).
+- Products have a small unit (price/stock in it), optional `bulk` and extra `bags` sizes (bagsOf); the merchant types every price — never derive one from another (user rule).
 - Every sale/payment/restock appends to `state.log`; the Reports tab computes day totals from it via `dayReport` in ledger.ts.
 - Report PDF is rendered client-side (html-to-image → jspdf, dynamic imports) so Arabic shaping comes from the browser.

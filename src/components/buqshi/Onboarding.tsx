@@ -33,7 +33,7 @@ export function Onboarding() {
       <div className="mx-auto max-w-md px-5 pb-10 pt-12">
         <div className="relative mx-auto flex flex-col items-center">
           <div aria-hidden className="absolute inset-x-6 top-4 h-36 rounded-full bg-primary/15 blur-3xl" />
-          <img src={logo.url} alt="شعار بُقشي" className="relative size-40 object-contain" />
+          <img src={logo.url} alt="شعار بُقشي" className="relative size-40 object-contain mix-blend-multiply" />
           <p className="relative mt-2 text-base text-muted-foreground"><span className="font-bold text-primary">بُقشي</span> · إدارة ذكية لبقالتك</p>
         </div>
         <div className="mt-8 space-y-3 rounded-3xl bg-card p-5 shadow-xl shadow-primary/10">

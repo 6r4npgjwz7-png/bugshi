@@ -31,7 +31,7 @@ export const parseSale = createServerFn({ method: "POST" })
 export const askAssistant = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ question: z.string().min(1).max(500), snapshot: z.string().max(8000) }).parse(d))
   .handler(async ({ data }) => {
-    const out = await askModel(`أنت "بُقشي"، مساعد ذكي لصاحب بقالة يمنية. أجب بالعربية باختصار وعملية (3-5 أسطر) اعتماداً على بيانات البقالة التالية فقط:\n${data.snapshot}`, data.question);
+    const out = await askModel(`أنت "بُقشي"، مساعد ذكي لصاحب بقالة يمنية. أجب بالعربية فقط (فصحى مبسطة أو عامية يمنية مفهومة) ولا تستخدم أي كلمة إنجليزية. لا تكتب أرقاماً باللاتينية: اكتب الأرقام بالعربية. كن مختصراً وعملية (3-5 أسطر) اعتماداً على بيانات البقالة التالية فقط، وإن لم تكفِ البيانات قل ذلك بصراحة:\n${data.snapshot}`, data.question);
     return out.ok ? { answer: out.text } : { error: out.error };
   });
 

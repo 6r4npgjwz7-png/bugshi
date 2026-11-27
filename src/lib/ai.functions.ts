@@ -2,8 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { askModel } from "./ai.server";
 
-const ctx = z.object({ products: z.array(z.object({ name: z.string(), unit: z.string(), price: z.number(), bulkUnit: z.string().optional(), bulkPrice: z.number().optional() })), customers: z.array(z.string()) });
-const UNITS = `- الوحدات: "كيلو/كيلوين"=كيلو، "نص كيلو"=0.5، "ربع كيلو"=0.25، "قطمة/كيس/كرتون/دبة"=وحدة كبيرة. في حقل unit اكتب الوحدة كما قالها التاجر (مثل "كيلو" أو "قطمة")، أو فارغاً إن لم يذكر وحدة.`;
+const ctx = z.object({ products: z.array(z.object({ name: z.string(), unit: z.string(), price: z.number(), bulkUnit: z.string().optional(), bulkPrice: z.number().optional(), bags: z.array(z.string()).optional() })), customers: z.array(z.string()) });
+const UNITS = `- الوحدات: "كيلو/كيلوين"=كيلو، "نص كيلو"=0.5، "ربع كيلو"=0.25، "قطمة/كيس/كرتون/دبة"=وحدة كبيرة. في حقل unit اكتب الوحدة كما قالها التاجر (مثل "كيلو" أو "قطمة")، أو فارغاً إن لم يذكر وحدة.
+- الكيس المقفول له أحجام (5 أو 10 أو 20 أو 40 كيلو...). إذا قال "كيس/قطمة/جونية" مع حجم، اكتب الحجم في unit مثل "كيس 10 كيلو". أما "كيلو رز" أو "3 كيلو رز" بدون كلمة كيس فهي بيع بالكيلو (unit="كيلو") وليست كيساً.`;
 
 export const parseSale = createServerFn({ method: "POST" })
   .inputValidator((d) => ctx.extend({ text: z.string().min(1).max(1000) }).parse(d))
@@ -33,7 +34,7 @@ ${UNITS}
 export const askAssistant = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ question: z.string().min(1).max(500), snapshot: z.string().max(8000) }).parse(d))
   .handler(async ({ data }) => {
-    const out = await askModel(`أنت "بُقشي"، مساعد ذكي لصاحب بقالة يمنية. أجب بالعربية فقط (فصحى مبسطة أو عامية يمنية مفهومة) ولا تستخدم أي كلمة إنجليزية. لا تكتب أرقاماً باللاتينية: اكتب الأرقام بالعربية. كن مختصراً وعملية (3-5 أسطر) اعتماداً على بيانات البقالة التالية فقط، وإن لم تكفِ البيانات قل ذلك بصراحة:\n${data.snapshot}`, data.question);
+    const out = await askModel(`أنت "بُقشي"، مساعد ذكي لصاحب بقالة يمنية. أجب بالعربية فقط (فصحى مبسطة أو عامية يمنية مفهومة) ولا تستخدم أي كلمة إنجليزية. لا تكتب أرقاماً باللاتينية: اكتب الأرقام بالعربية. كن مختصراً وعملياً (3-6 أسطر) اعتماداً على بيانات البقالة التالية عند السؤال عنها. وإذا كان السؤال عاماً (مثل: ماذا يوفر صاحب بقالة جديد؟ أو نصائح للبيع والتسعير) فأجب من خبرتك العامة عن البقالات في اليمن:\n${data.snapshot}`, data.question);
     return out.ok ? { answer: out.text } : { error: out.error };
   });
 

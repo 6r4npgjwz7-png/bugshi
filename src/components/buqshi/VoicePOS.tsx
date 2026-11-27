@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { parsePayment, parseRestock, parseSale, transcribeVoice } from "@/lib/ai.functions";
 import { useStore, setState } from "@/lib/store";
-import { applyPayment, applyRestock, applySale, currency, findProduct, fmt, norm, pickUnit, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
+import { applyPayment, applyRestock, applySale, bagsOf, currency, findProduct, fmt, norm, pickUnit, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
 type Mode = "sale" | "payment" | "restock";
@@ -67,7 +67,7 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
     rec.current = r; r.start(); setListening(true);
   };
 
-  const productsCtx = s.products.map((p) => ({ name: p.name, unit: p.unit, price: p.price, ...(p.bulk ? { bulkUnit: p.bulk.unit, bulkPrice: p.bulk.price } : {}) }));
+  const productsCtx = s.products.map((p) => ({ name: p.name, unit: p.unit, price: p.price, ...(p.bulk ? { bulkUnit: p.bulk.unit, bulkPrice: p.bulk.price } : {}), bags: bagsOf(p).map((b) => `${b.unit} ${b.size} ${p.unit} بسعر ${b.price}`) }));
 
   const analyze = async () => {
     if (!text.trim() || !mode) return;
@@ -90,12 +90,17 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
       } else {
         const res = await parseStock({ data: { text, products: productsCtx } });
         if ("error" in res) { toast.error(res.error); return; }
-        setStock(res.items.map((i) => {
+        const merged: RestockItem[] = [];
+        for (const r of res.items.map((i): RestockItem => {
           const p = findProduct(s.products, i.name);
-          if (p) return { name: p.name, qty: i.qty, inBulk: !!p.bulk && pickUnit(p, i.unit).size > 1, productId: p.id, unit: p.unit, price: p.price };
+          if (p) { const u = pickUnit(p, i.unit); return { name: p.name, qty: i.qty, inBulk: u.size > 1, size: u.size, productId: p.id, unit: p.unit, price: p.price }; }
           const big = /قطم|كيس|كرتون|دب|شوال/.test(i.unit);
           return { name: i.name, qty: i.qty, inBulk: big, unit: big ? "كيلو" : i.unit || "حبة", price: 0, bulk: big ? { unit: i.unit, price: 0, size: 0 } : undefined };
-        }));
+        })) {
+          const same = merged.find((m) => norm(m.name) === norm(r.name) && m.inBulk === r.inBulk && (m.size ?? 0) === (r.size ?? 0));
+          if (same) same.qty += r.qty; else merged.push(r);
+        }
+        setStock(merged);
       }
     } catch { toast.error("تعذر التحليل، حاول مرة أخرى"); } finally { setBusy(false); }
   };
@@ -115,12 +120,12 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
     if (!mode) return (
       <div className="space-y-3 px-4 pb-6">
         <p className="text-sm text-muted-foreground">أيش تبغى تسجّل؟</p>
-        {MODES.map((m) => (
-          <button key={m.id} onClick={() => setMode(m.id)} className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-2xl border-2 bg-card p-4 text-start transition active:scale-[0.98] hover:border-primary">
+        {MODES.map((m) => { const locked = m.id === "sale" && s.products.length === 0; return (
+          <button key={m.id} disabled={locked} onClick={() => setMode(m.id)} className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-2xl border-2 bg-card p-4 text-start transition active:scale-[0.98] hover:border-primary disabled:opacity-50 disabled:hover:border-border">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><m.icon className="size-6" /></span>
-            <span className="min-w-0"><span className="block font-bold">{m.title}</span><span className="block text-xs text-muted-foreground">{m.sub}</span></span>
+            <span className="min-w-0"><span className="block font-bold">{m.title}</span><span className="block text-xs text-muted-foreground">{locked ? "أضف بضاعتك أول عشان تقدر تبيع" : m.sub}</span></span>
           </button>
-        ))}
+        ); })}
       </div>
     );
 
@@ -188,14 +193,14 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
         <div className="space-y-3 px-4 pb-6">
           {stock.map((it, i) => {
             const p = it.productId ? s.products.find((x) => x.id === it.productId) : undefined;
-            const shown = it.inBulk ? (p?.bulk?.unit ?? it.bulk?.unit ?? "") : (p?.unit ?? it.unit);
+            const shown = p ? (unitOptions(p).find((o) => o.size === (it.size ?? (it.inBulk ? p.bulk?.size : 1)))?.unit ?? p.unit) : it.inBulk ? (it.bulk?.unit ?? "") : it.unit;
             return (
               <div key={i} className="space-y-2 rounded-2xl border bg-card p-3">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                   <p className="truncate font-semibold">{it.name} {!p && <Badge className="ms-1 bg-accent text-accent-foreground">صنف جديد</Badge>}</p>
                   <button aria-label="حذف" onClick={() => setStock(stock.filter((_, j) => j !== i))}><Trash2 className="size-4 text-muted-foreground" /></button>
                 </div>
-                {p ? unitToggle(p, shown, (o) => upd(i, { inBulk: o.size > 1 })) : null}
+                {p ? unitToggle(p, shown, (o) => upd(i, { inBulk: o.size > 1, size: o.size })) : null}
                 {!p && (
                   <div className="space-y-2 rounded-xl bg-muted p-2">
                     <p className="text-xs text-muted-foreground">حدد أسعار البيع بنفسك</p>

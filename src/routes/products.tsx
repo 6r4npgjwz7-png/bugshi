@@ -3,7 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Pencil } from "lucide-react";
 import { useStore, setState } from "@/lib/store";
-import { currency, daysLeft, fmt, needsReorder, stockLabel, uid } from "@/lib/ledger";
+import { bagsOf, currency, daysLeft, fmt, needsReorder, stockLabel, uid } from "@/lib/ledger";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +47,7 @@ function Products() {
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">ال{p.unit}: {fmt(p.price)} {cur}{p.bulk && <> · ال{p.bulk.unit} ({p.bulk.size} {p.unit}): {fmt(p.bulk.price)}</>}</p>
+                  <p className="text-xs text-muted-foreground">ال{p.unit}: {fmt(p.price)} {cur}{bagsOf(p).map((b, i) => <span key={i}> · {b.unit} {b.size} {p.unit}: {fmt(b.price)}</span>)}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {low ? <Badge className="bg-accent text-accent-foreground">{p.stock === 0 ? "نفد" : "يحتاج طلب"}</Badge> : <Badge variant="secondary">متوفر</Badge>}
@@ -59,7 +59,7 @@ function Products() {
                 <div className="flex shrink-0 gap-1">
                   <Button size="sm" variant="outline" onClick={() => restock(p.id, -1)}>−</Button>
                   <Button size="sm" variant="outline" onClick={() => restock(p.id, 1)}>+</Button>
-                  {p.bulk ? <Button size="sm" onClick={() => restock(p.id, p.bulk!.size)}>+{p.bulk.unit}</Button> : <Button size="sm" onClick={() => restock(p.id, 10)}>+10</Button>}
+                  {bagsOf(p).length ? bagsOf(p).map((b, i) => <Button key={i} size="sm" onClick={() => restock(p.id, b.size)}>+{b.unit}{bagsOf(p).length > 1 ? ` ${b.size}` : ""}</Button>) : <Button size="sm" onClick={() => restock(p.id, 10)}>+10</Button>}
                 </div>
               </div>
             </li>

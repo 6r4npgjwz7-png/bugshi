@@ -56,3 +56,16 @@ describe("ledger", () => {
     expect(r.sales).toBe(32000); expect(r.cash).toBe(10000); expect(r.credit).toBe(22000); expect(r.collected).toBe(5000);
   });
 });
+
+describe("bag sizes", () => {
+  const p = { id: "x", name: "رز", price: 1800, unit: "كيلو", bulk: { unit: "كيس", price: 8000, size: 5 }, bags: [{ unit: "كيس", price: 15000, size: 10 }], stock: 0, minStock: 5, sold7d: 0, soldPrev7d: 0 };
+  it("picks the bag by spoken size", async () => {
+    const { pickUnit } = await import("@/lib/ledger");
+    expect(pickUnit(p, "كيس 10 كيلو").price).toBe(15000);
+    expect(pickUnit(p, "كيس ٥ كيلو").price).toBe(8000);
+  });
+  it("loose kilos use the merchant's kilo price, not a bag", async () => {
+    const { pickUnit } = await import("@/lib/ledger");
+    expect(pickUnit(p, "كيلو")).toMatchObject({ price: 1800, size: 1 });
+  });
+});

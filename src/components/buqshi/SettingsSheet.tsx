@@ -16,8 +16,9 @@ export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
   const done = (msg: string) => { toast.success(msg); onOpenChange(false); };
   const save = () => {
     if (!f.name.trim() || !f.shop.trim()) { toast.error("أدخل اسمك واسم البقالة"); return; }
-    if (!/^(\+?967)?7[0-9]{8}$/.test(f.phone.replace(/\s/g, ""))) { toast.error("رقم يمني غير صحيح"); return; }
-    const rate = Number(f.sarRate);
+    if (f.phone.replace(/\D/g, "").length < 9) { toast.error("رقم الهاتف لازم يكون ٩ أرقام أو أكثر"); return; }
+    let rate = Number(f.sarRate);
+    if (f.region !== m.region && rate === (m.region === "north" ? 140 : 425)) rate = f.region === "north" ? 140 : 425;
     setState((st) => ({ ...st, merchant: { name: f.name.trim(), phone: f.phone, shop: f.shop.trim(), region: f.region, sarRate: rate > 0 ? rate : m.sarRate } }));
     done("تم حفظ بيانات المحل");
   };

@@ -1,11 +1,20 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { User, Phone, Store } from "lucide-react";
 import logo from "@/assets/buqshi_mark.png.asset.json";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { setState } from "@/lib/store";
 import { demoState, emptyShop, type Merchant, type Region } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
+
+function Field({ label, icon, children }: { label: string; icon: ReactNode; children: ReactNode }) {
+  return (
+    <label className="relative block rounded-2xl border bg-card px-4 pb-2 pt-5 shadow-xs focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/20">
+      <span className="absolute start-4 top-1.5 text-[11px] font-semibold text-muted-foreground">{label}</span>
+      <span className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3"><span className="text-muted-foreground">{icon}</span>{children}</span>
+    </label>
+  );
+}
+const inputCls = "w-full bg-transparent py-1 text-base outline-hidden placeholder:text-muted-foreground/70";
 
 export function Onboarding() {
   const [name, setName] = useState("");
@@ -15,39 +24,33 @@ export function Onboarding() {
   const [err, setErr] = useState("");
   const build = (): Merchant | null => {
     if (!name.trim() || !shop.trim()) { setErr("أدخل اسمك واسم البقالة"); return null; }
-    if (!/^(\+?967)?7[0-9]{8}$/.test(phone.replace(/\s/g, ""))) { setErr("رقم يمني غير صحيح (مثال: 777123456)"); return null; }
-    return { name: name.trim(), phone, shop: shop.trim(), region, sarRate: region === "north" ? 140 : 425 };
+    if (phone.replace(/\D/g, "").length < 9) { setErr("رقم الهاتف لازم يكون ٩ أرقام أو أكثر"); return null; }
+    return { name: name.trim(), phone: phone.trim(), shop: shop.trim(), region, sarRate: region === "north" ? 140 : 425 };
   };
-  const start = (demo: boolean) => {
-    const m = build(); if (!m) return;
-    setState(demo ? demoState(m) : emptyShop(m));
-  };
+  const start = (demo: boolean) => { const m = build(); if (!m) return; setState(demo ? demoState(m) : emptyShop(m)); };
   return (
-    <div className="mx-auto min-h-screen max-w-md px-5 pb-10">
-      <div className="-mx-5 mb-6 rounded-b-[2.5rem] bg-linear-to-b from-secondary to-card px-5 pb-6 pt-10 shadow-sm">
-        <div className="mx-auto flex size-32 items-center justify-center rounded-[2rem] bg-card p-3 shadow-md ring-1 ring-border">
-          <img src={logo.url} alt="شعار بُقشي" className="size-full object-contain" />
+    <div className="min-h-screen bg-linear-to-b from-secondary via-background to-secondary/60">
+      <div className="mx-auto max-w-md px-5 pb-10 pt-12">
+        <div className="relative mx-auto flex flex-col items-center">
+          <div aria-hidden className="absolute inset-x-6 top-4 h-36 rounded-full bg-primary/15 blur-3xl" />
+          <img src={logo.url} alt="شعار بُقشي" className="relative size-40 object-contain" />
+          <p className="relative mt-2 text-base text-muted-foreground"><span className="font-bold text-primary">بُقشي</span> · إدارة ذكية لبقالتك</p>
         </div>
-        <h1 className="mt-4 text-center text-2xl font-bold">أهلاً بك في <span className="text-primary">بُقشي</span></h1>
-      <p className="mt-1 text-center text-sm text-muted-foreground">دفترك الذكي: بِع وسجّل الديون بصوتك</p>
-      </div>
-      <div className="space-y-4">
-        <div className="space-y-1.5"><Label htmlFor="n">اسم التاجر</Label><Input id="n" placeholder="محمد" value={name} onChange={(e) => setName(e.target.value)} /></div>
-        <div className="space-y-1.5"><Label htmlFor="p">رقم الهاتف</Label><Input id="p" dir="ltr" inputMode="tel" placeholder="777123456" value={phone} onChange={(e) => setPhone(e.target.value)} /></div>
-        <div className="space-y-1.5"><Label htmlFor="s">اسم البقالة</Label><Input id="s" placeholder="بقالة البركة" value={shop} onChange={(e) => setShop(e.target.value)} /></div>
-        <div className="space-y-1.5">
-          <Label>النطاق والعملة</Label>
-          <div className="grid grid-cols-2 gap-2">
-            {([["north", "صنعاء والمحافظات الشمالية", "ريال قديم"], ["south", "عدن والمحافظات الجنوبية", "ريال جديد"]] as const).map(([v, t, c]) => (
+        <div className="mt-8 space-y-3 rounded-3xl bg-card p-5 shadow-xl shadow-primary/10">
+          <Field label="اسم التاجر" icon={<User className="size-5" />}><input className={inputCls} placeholder="مثال: محمد" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="رقم الهاتف" icon={<Phone className="size-5" />}><input className={inputCls} dir="ltr" inputMode="tel" placeholder="مثال: 777123456" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+          <Field label="اسم البقالة" icon={<Store className="size-5" />}><input className={inputCls} placeholder="مثال: بقالة البركة" value={shop} onChange={(e) => setShop(e.target.value)} /></Field>
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            {([["north", "صنعاء والشمال", "ريال قديم"], ["south", "عدن والجنوب", "ريال جديد"]] as const).map(([v, t, c]) => (
               <button key={v} type="button" onClick={() => setRegion(v)} className={cn("rounded-2xl border-2 p-3 text-start transition", region === v ? "border-primary bg-secondary" : "border-border bg-card")}>
-                <p className="text-sm font-semibold">{t}</p><p className="mt-1 text-xs text-muted-foreground">{c}</p>
+                <p className="text-sm font-semibold">{t}</p><p className="mt-0.5 text-xs text-muted-foreground">{c}</p>
               </button>
             ))}
           </div>
+          {err && <p className="text-sm text-destructive">{err}</p>}
+          <Button size="lg" className="h-14 w-full rounded-2xl bg-linear-to-l from-primary to-primary/80 text-lg font-bold shadow-lg shadow-primary/25" onClick={() => start(false)}>ابدأ</Button>
         </div>
-        {err && <p className="text-sm text-destructive">{err}</p>}
-        <Button size="lg" className="h-12 w-full bg-brand text-base text-brand-foreground hover:bg-brand/90" onClick={() => start(false)}>ابدأ</Button>
-        <button type="button" className="mx-auto block text-xs text-muted-foreground underline" onClick={() => start(true)}>جرّب التطبيق بنسخة تجريبية</button>
+        <button type="button" className="mx-auto mt-6 block text-base font-semibold text-brand underline underline-offset-4" onClick={() => start(true)}>جرّب التطبيق بنسخة تجريبية</button>
       </div>
     </div>
   );

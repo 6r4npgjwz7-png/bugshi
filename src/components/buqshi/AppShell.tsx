@@ -21,7 +21,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState(false);
   const [splash, setSplash] = useState(true);
   const [tip, setTip] = useState(false);
-  useEffect(() => { const t = setTimeout(() => setSplash(false), 1900); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => setSplash(false), 3200); return () => clearTimeout(t); }, []);
   useEffect(() => { if (hydrated && s.merchant) setTip(localStorage.getItem("buqshi-mic-tip") !== "1"); }, [hydrated, s.merchant]);
   const closeTip = () => { localStorage.setItem("buqshi-mic-tip", "1"); setTip(false); };
   if (!hydrated) return <Splash />;

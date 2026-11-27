@@ -2,7 +2,7 @@ export type Region = "north" | "south";
 /** Big selling unit (e.g. قطمة) holding `size` small units; the merchant sets its price himself. */
 export interface Bulk { unit: string; price: number; size: number }
 /** stock, minStock, sold7d are counted in the small unit (`unit`). */
-export interface Product { id: string; name: string; price: number; stock: number; minStock: number; unit: string; bulk?: Bulk | undefined; sold7d: number; soldPrev7d: number }
+export interface Product { id: string; name: string; price: number; stock: number; minStock: number; unit: string; bulk?: Bulk | undefined; bags?: Bulk[] | undefined; sold7d: number; soldPrev7d: number }
 export interface LineItem { name: string; qty: number; price: number; unit?: string | undefined }
 export interface Txn { id: string; date: string; kind: "sale" | "payment"; items: LineItem[]; total: number; paid: number; debt: number }
 export interface Customer { id: string; name: string; phone?: string; balance: number; txns: Txn[] }
@@ -12,11 +12,11 @@ export interface State { merchant: Merchant | null; products: Product[]; custome
 /** size = how many small units one `unit` of this line takes from stock (1 for the small unit). */
 export interface SaleItem { name: string; qty: number; price: number; unit: string; size: number; productId?: string | undefined }
 export interface Sale { customer: string; items: SaleItem[]; paid: number }
-export interface RestockItem { name: string; qty: number; inBulk: boolean; productId?: string | undefined; unit: string; price: number; bulk?: Bulk | undefined }
+export interface RestockItem { name: string; qty: number; inBulk: boolean; productId?: string | undefined; unit: string; price: number; bulk?: Bulk | undefined; size?: number | undefined }
 export interface UnitOption { unit: string; price: number; size: number }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
-export const norm = (s: string) => s.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
+export const norm = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632)).replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
 
 export function findProduct(products: Product[], name: string) {
   const n = norm(name);
@@ -24,12 +24,18 @@ export function findProduct(products: Product[], name: string) {
   return products.find((p) => norm(p.name) === n) ?? products.find((p) => norm(p.name).includes(n) || n.includes(norm(p.name)));
 }
 
-export const unitOptions = (p: Product): UnitOption[] => [{ unit: p.unit, price: p.price, size: 1 }, ...(p.bulk ? [{ unit: p.bulk.unit, price: p.bulk.price, size: p.bulk.size }] : [])];
+/** All sealed bag sizes of a product (main bulk first). */
+export const bagsOf = (p: Product): Bulk[] => [...(p.bulk ? [p.bulk] : []), ...(p.bags ?? [])];
+const bagLabel = (p: Product, b: Bulk) => (bagsOf(p).length > 1 ? `${b.unit} ${qfmt(b.size)} ${p.unit}` : b.unit);
+export const unitOptions = (p: Product): UnitOption[] => [{ unit: p.unit, price: p.price, size: 1 }, ...bagsOf(p).map((b) => ({ unit: bagLabel(p, b), price: b.price, size: b.size }))];
 
 /** Picks the product's unit matching a spoken unit word; defaults to the small unit. */
 export function pickUnit(p: Product, said: string): UnitOption {
   const opts = unitOptions(p);
   const n = norm(said);
+  const sizes = (n.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+  const bySize = /قطم|كيس|كرتون|دب|شوال|جوني|جونيه/.test(n) ? opts.find((o) => o.size > 1 && sizes.includes(o.size)) : undefined;
+  if (bySize) return bySize;
   return (n && opts.find((o) => norm(o.unit) === n || n.includes(norm(o.unit)) || norm(o.unit).includes(n))) || opts[0]!;
 }
 
@@ -92,7 +98,7 @@ export function applyRestock(state: State, items: RestockItem[], now = new Date(
   let products = state.products.map((p) => ({ ...p }));
   for (const it of items) {
     const p = (it.productId && products.find((x) => x.id === it.productId)) || findProduct(products, it.name);
-    if (p) { p.stock += it.qty * (it.inBulk && p.bulk ? p.bulk.size : 1); }
+    if (p) { p.stock += it.qty * (it.size ?? (it.inBulk && p.bulk ? p.bulk.size : 1)); }
     else {
       const size = it.inBulk && it.bulk ? it.bulk.size : 1;
       products = [...products, { id: uid(), name: it.name, price: it.price, unit: it.unit || "حبة", bulk: it.bulk, stock: it.qty * size, minStock: it.bulk ? it.bulk.size : 5, sold7d: 0, soldPrev7d: 0 }];

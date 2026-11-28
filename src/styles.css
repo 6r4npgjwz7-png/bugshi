@@ -35,6 +35,13 @@
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
   --color-success: var(--success);
+  --color-welcome: var(--welcome);
+  --color-welcome-surface: var(--welcome-surface);
+  --color-welcome-foreground: var(--welcome-foreground);
+  --color-welcome-muted: var(--welcome-muted);
+  --color-welcome-border: var(--welcome-border);
+  --color-welcome-action: var(--welcome-action);
+  --color-welcome-action-foreground: var(--welcome-action-foreground);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -79,6 +86,13 @@
 
 :root {
   --radius: 1rem;
+  --welcome: oklch(0.46 0.125 151);
+  --welcome-surface: oklch(0.5 0.12 151);
+  --welcome-foreground: oklch(0.99 0.008 151);
+  --welcome-muted: oklch(0.9 0.035 151);
+  --welcome-border: oklch(0.99 0.008 151 / 24%);
+  --welcome-action: oklch(0.756 0.155 51);
+  --welcome-action-foreground: oklch(0.24 0.045 151);
   --background: oklch(0.975 0.006 120);
   --foreground: oklch(0.2 0.02 150);
   --card: oklch(1 0 0);
@@ -164,6 +178,19 @@
     background-color: var(--color-background);
     color: var(--color-foreground);
   }
+}
+
+/* Scope the shared guide to the welcome palette without changing the app theme. */
+.buqshi-welcome {
+  --card: var(--welcome-surface);
+  --foreground: var(--welcome-foreground);
+  --muted-foreground: var(--welcome-muted);
+  --border: var(--welcome-border);
+  --primary: var(--welcome-action);
+  --primary-foreground: var(--welcome-action-foreground);
+  --accent: var(--welcome-surface);
+  --accent-foreground: var(--welcome-foreground);
+  --ring: var(--welcome-action);
 }
 
 @keyframes splash-pop {

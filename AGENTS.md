@@ -36,3 +36,4 @@ use the editor.
 - Products are simple: name as the merchant says it (may include size, e.g. "رز الفايق 10 كيلو"), one price, stock count; no forced bulk/kilo system (user rule). Spoken price wins over stored price.
 - Every sale/payment/restock appends to `state.log`; the Reports tab computes day totals from it via `dayReport` in ledger.ts.
 - Report PDF is rendered client-side (html-to-image → jspdf, dynamic imports) so Arabic shaping comes from the browser.
+- Keep welcome-page palette tokens scoped to `.buqshi-welcome` so the shared usage guide adapts without changing the merchant dashboard theme.

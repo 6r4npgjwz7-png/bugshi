@@ -86,12 +86,12 @@
 
 :root {
   --radius: 1rem;
-  --welcome: oklch(0.46 0.125 151);
-  --welcome-surface: oklch(0.5 0.12 151);
+  --welcome: oklch(0.516973 0.137122 150.592);
+  --welcome-surface: oklch(0.55 0.12 150.592);
   --welcome-foreground: oklch(0.99 0.008 151);
   --welcome-muted: oklch(0.9 0.035 151);
   --welcome-border: oklch(0.99 0.008 151 / 24%);
-  --welcome-action: oklch(0.756 0.155 51);
+  --welcome-action: oklch(0.762667 0.156023 50.205);
   --welcome-action-foreground: oklch(0.24 0.045 151);
   --background: oklch(0.975 0.006 120);
   --foreground: oklch(0.2 0.02 150);

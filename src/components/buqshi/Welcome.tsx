@@ -39,14 +39,16 @@ export function Welcome({ onLogin, loginLabel = "تسجيل الدخول" }: { o
       </header>
 
       <main className="mx-auto max-w-5xl px-5 pb-12 pt-10 sm:px-8 sm:pt-14">
-        <section className="mx-auto max-w-3xl text-center">
+        <section className="max-w-3xl text-start">
           <h1 className="text-4xl font-bold leading-[1.55] text-welcome-foreground sm:text-5xl sm:leading-[1.5]">
-            أدر بقالتك بذكاء وسجّل كل عملياتك اليومية بصوتك
+            <span className="block">أدر بقالتك بذكاء</span>{" "}
+            <span className="block">وسجّل كل عملياتك</span>{" "}
+            <span className="block">اليومية بصوتك</span>
           </h1>
-          <p className="mx-auto mt-5 max-w-xl text-base font-normal leading-8 text-welcome-muted sm:text-lg sm:leading-9">
+          <p className="mt-5 max-w-xl text-base font-normal leading-8 text-welcome-muted sm:text-lg sm:leading-9">
             بُقشي منصة ذكية تجمع مبيعاتك وديون زبائنك ومخزونك في مكان واحد وتسهّل عليك إدارة بقالتك بمساعدة الذكاء الاصطناعي
           </p>
-          <div className="mx-auto mt-7 flex max-w-sm flex-col gap-3">
+          <div className="mt-7 flex w-full max-w-[19rem] flex-col gap-3">
             <Button size="lg" onClick={onLogin} className="h-14 w-full rounded-lg bg-welcome-action text-lg font-bold text-welcome-action-foreground shadow-none hover:bg-welcome-action/90">
               {loginLabel === "تسجيل الدخول" ? "ابدأ الآن" : loginLabel}
               <ArrowLeft aria-hidden className="size-5" />
@@ -65,7 +67,7 @@ export function Welcome({ onLogin, loginLabel = "تسجيل الدخول" }: { o
           </div>
         </section>
 
-        <section id="welcome-usage-guide" aria-label="طريقة استخدام بُقشي" hidden={!guideOpen} className="mx-auto mt-6 max-w-xl">
+        <section id="welcome-usage-guide" aria-label="طريقة استخدام بُقشي" hidden={!guideOpen} className="mt-6 max-w-xl">
           {guideOpen && <UsageGuide />}
         </section>
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applySale, applyPayment, applyRestock, dayReport, stockLabel, type State } from "@/lib/ledger";
+import { applySale, applyPayment, applyRestock, customerStatement, dayReport, stockLabel, type State } from "@/lib/ledger";
 
 const base: State = {
   merchant: null, cashToday: 0, salesToday: 0, salesYesterday: 0, log: [],
@@ -67,5 +67,23 @@ describe("bag sizes", () => {
   it("loose kilos use the merchant's kilo price, not a bag", async () => {
     const { pickUnit } = await import("@/lib/ledger");
     expect(pickUnit(p, "كيلو")).toMatchObject({ price: 1800, size: 1 });
+  });
+});
+
+describe("customer statement", () => {
+  it("includes every sale and payment and the exact remaining balance", () => {
+    const statement = customerStatement({
+      id: "c1", name: "أبو صالح", balance: 5000,
+      txns: [
+        { id: "t2", date: "2026-11-28T12:00:00.000Z", kind: "payment", items: [], total: 0, paid: 2000, debt: -2000 },
+        { id: "t1", date: "2026-11-27T12:00:00.000Z", kind: "sale", items: [{ name: "سكر", qty: 2, price: 5000, unit: "كيلو" }], total: 10000, paid: 3000, debt: 7000 },
+      ],
+    }, "بقالة البركة", "north");
+
+    expect(statement).toContain("كشف حساب: أبو صالح");
+    expect(statement).toContain("٢ كيلو سكر — ١٠٬٠٠٠ ر.ي قديم");
+    expect(statement).toContain("المدفوع ٣٬٠٠٠ ر.ي قديم · الآجل ٧٬٠٠٠ ر.ي قديم");
+    expect(statement).toContain("المبلغ المسدد: ٢٬٠٠٠ ر.ي قديم");
+    expect(statement).toContain("الرصيد المتبقي: ٥٬٠٠٠ ر.ي قديم");
   });
 });

@@ -1,8 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { toast } from "sonner";
+import { Copy, MessageCircle } from "lucide-react";
 import { useStore, setState } from "@/lib/store";
-import { applyPayment, currency, fmt } from "@/lib/ledger";
+import { applyPayment, currency, customerStatement, fmt } from "@/lib/ledger";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -25,6 +26,11 @@ function Debts() {
   const list = [...s.customers].sort((a, b) => b.balance - a.balance);
   const c = s.customers.find((x) => x.id === openId);
   const total = list.reduce((a, x) => a + x.balance, 0);
+  const statement = c ? customerStatement(c, s.merchant.shop, s.merchant.region) : "";
+  const copyStatement = async () => {
+    try { await navigator.clipboard.writeText(statement); toast.success("تم نسخ كشف الحساب"); }
+    catch { toast.error("تعذر النسخ، جرّب زر واتساب"); }
+  };
   return (
     <div className="space-y-4">
       <div className="rounded-3xl bg-primary p-5 text-primary-foreground">
@@ -50,6 +56,11 @@ function Debts() {
             <SheetHeader><SheetTitle className="text-start">{c.name}</SheetTitle></SheetHeader>
             <div className="space-y-4 px-4 pb-6">
               <div className="rounded-2xl bg-accent p-4 text-accent-foreground"><p className="text-xs">الرصيد المستحق</p><p className="text-2xl font-bold">{fmt(c.balance)} {cur}</p></div>
+              <div className="grid grid-cols-2 gap-2">
+                <Button type="button" variant="outline" className="h-11" onClick={() => void copyStatement()}><Copy className="size-4" /> نسخ الكشف</Button>
+                <Button type="button" className="h-11" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(statement)}`, "_blank", "noopener,noreferrer")}><MessageCircle className="size-4" /> إرسال واتساب</Button>
+              </div>
+              <p className="-mt-2 text-center text-[11px] leading-5 text-muted-foreground">يشمل الكشف كل العمليات والرصيد المتبقي، ويمكنك نسخه أو فتحه في واتساب.</p>
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const v = Number(amount); if (v <= 0) return; setState((st) => applyPayment(st, c.id, v)); setAmount(""); toast.success("تم تسجيل السداد"); }}>
                 <Input inputMode="numeric" placeholder="مبلغ السداد" value={amount} onChange={(e) => setAmount(e.target.value)} />
                 <Button type="submit">تسجيل سداد</Button>

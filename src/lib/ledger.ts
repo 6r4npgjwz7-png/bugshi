@@ -132,6 +132,25 @@ export const needsReorder = (p: Product) => p.stock <= p.minStock || daysLeft(p)
 export const currency = (r: Region) => (r === "north" ? "ر.ي قديم" : "ر.ي جديد");
 export const fmt = (n: number) => (Math.round(n) === 0 ? "0" : Math.round(n).toLocaleString("ar-EG"));
 
+/** A plain-text customer statement suitable for copying or sending through WhatsApp. */
+export function customerStatement(customer: Customer, shop: string, region: Region): string {
+  const cur = currency(region);
+  const output = [`كشف حساب: ${customer.name}`, `من: ${shop}`, ""];
+  if (customer.txns.length === 0) output.push("لا توجد عمليات تفصيلية مسجلة.");
+  for (const txn of customer.txns) {
+    output.push(`${new Date(txn.date).toLocaleDateString("ar-EG")} — ${txn.kind === "sale" ? "مبيعة" : "سداد"}`);
+    for (const item of txn.items) {
+      output.push(`• ${qfmt(item.qty)} ${item.unit ?? ""} ${item.name} — ${fmt(item.qty * item.price)} ${cur}`);
+    }
+    if (txn.kind === "sale") output.push(`الإجمالي ${fmt(txn.total)} ${cur} · المدفوع ${fmt(txn.paid)} ${cur} · الآجل ${fmt(txn.debt)} ${cur}`);
+    else output.push(`المبلغ المسدد: ${fmt(txn.paid)} ${cur}`);
+    output.push("");
+  }
+  output.push(`الرصيد المتبقي: ${fmt(customer.balance)} ${cur}`);
+  output.push(customer.balance > 0 ? "نرجو التسديد في أقرب وقت مناسب. شكراً لتعاملكم معنا." : "لا يوجد رصيد مستحق. شكراً لك.");
+  return output.join("\n");
+}
+
 export function demoState(m: Merchant): State {
   const k = m.region === "north" ? 1 : 3.2;
   const r = (n: number) => Math.round(n * k);

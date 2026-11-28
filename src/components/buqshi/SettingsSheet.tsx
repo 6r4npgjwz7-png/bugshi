@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { useStore, setState } from "@/lib/store";
 import { demoState, emptyShop, type Region } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
+import { UsageGuide } from "./UsageGuide";
 
 export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const s = useStore();
@@ -38,6 +39,25 @@ export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
           </div>
           <label className="block text-xs">سعر الريال السعودي<Input inputMode="numeric" value={f.sarRate} onChange={(e) => setF({ ...f, sarRate: e.target.value })} /></label>
           <Button className="h-11 w-full" onClick={save}>حفظ</Button>
+
+          <div className="mt-5 space-y-2 border-t pt-4">
+            <details className="group rounded-2xl border bg-card">
+              <summary className="cursor-pointer list-none p-3 text-sm font-bold text-primary">كيف تستخدم بُقشي؟</summary>
+              <div className="px-2.5 pb-2.5"><UsageGuide /></div>
+            </details>
+            <details className="rounded-2xl border bg-card">
+              <summary className="cursor-pointer list-none p-3 text-sm font-bold text-primary">عن بُقشي</summary>
+              <div className="space-y-3 px-4 pb-4 text-sm leading-7 text-muted-foreground">
+                <p>بُقشي يساعدك تدير بقالتك بسهولة وتتابع مبيعاتك وديون زبائنك ومخزونك من مكان واحد.</p>
+                <ul className="list-disc space-y-1 pe-5">
+                  <li>تسجيل المبيعات بالصوت أو الكتابة مع مراجعة قبل الحفظ.</li>
+                  <li>متابعة سداد الزبائن والرصيد المتبقي على كل واحد.</li>
+                  <li>معرفة الكمية المتبقية والأصناف التي قاربت على النفاد.</li>
+                </ul>
+                <p className="text-xs">بياناتك محفوظة على هذا الجهاز. يحتاج التسجيل الصوتي إلى إذن الميكروفون واتصال بالإنترنت.</p>
+              </div>
+            </details>
+          </div>
 
           <div className="mt-4 space-y-2 rounded-2xl border border-dashed p-3">
             <h3 className="text-sm font-bold">وضع التجربة</h3>

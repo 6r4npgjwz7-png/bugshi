@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { User, Phone, Store } from "lucide-react";
+import { User, Phone, Store, ArrowRight } from "lucide-react";
 import logo from "@/assets/buqshi_mark.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { setState } from "@/lib/store";
@@ -16,7 +16,7 @@ function Field({ label, icon, children }: { label: string; icon: ReactNode; chil
 }
 const inputCls = "w-full bg-transparent py-1 text-base outline-hidden placeholder:text-muted-foreground/70";
 
-export function Onboarding() {
+export function Onboarding({ onBack }: { onBack: () => void }) {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [shop, setShop] = useState("");
@@ -30,7 +30,10 @@ export function Onboarding() {
   const start = (demo: boolean) => { const m = build(); if (!m) return; setState(demo ? demoState(m) : emptyShop(m)); };
   return (
     <div className="min-h-screen bg-linear-to-b from-secondary via-background to-secondary/60">
-      <div className="mx-auto max-w-md px-5 pb-10 pt-12">
+      <div className="mx-auto max-w-md px-5 pb-10 pt-5">
+        <button type="button" onClick={onBack} className="mb-4 flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-semibold text-primary">
+          <ArrowRight className="size-4" /> رجوع
+        </button>
         <div className="relative mx-auto flex flex-col items-center">
           <div aria-hidden className="absolute inset-x-6 top-4 h-36 rounded-full bg-primary/15 blur-3xl" />
           <img src={logo.url} alt="شعار بُقشي" className="relative size-40 object-contain mix-blend-multiply" />

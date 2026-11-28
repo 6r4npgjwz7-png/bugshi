@@ -6,6 +6,7 @@ import { SettingsSheet } from "./SettingsSheet";
 import logo from "@/assets/buqshi_mark.png.asset.json";
 import { useStore, setState } from "@/lib/store";
 import { Onboarding } from "./Onboarding";
+import { Welcome } from "./Welcome";
 import { VoicePOS } from "./VoicePOS";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -20,12 +21,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [rate, setRate] = useState("");
   const [settings, setSettings] = useState(false);
   const [splash, setSplash] = useState(true);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [tip, setTip] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSplash(false), 3200); return () => clearTimeout(t); }, []);
   useEffect(() => { if (hydrated && s.merchant) setTip(localStorage.getItem("buqshi-mic-tip") !== "1"); }, [hydrated, s.merchant]);
+  useEffect(() => { if (hydrated && !s.merchant) setShowWelcome(true); }, [hydrated, s.merchant]);
   const closeTip = () => { localStorage.setItem("buqshi-mic-tip", "1"); setTip(false); };
   if (!hydrated) return <Splash />;
-  if (!s.merchant) return <>{splash && <Splash />}<Onboarding /></>;
+  if (!s.merchant) return <>{splash && <Splash />}{showWelcome ? <Welcome onLogin={() => setShowWelcome(false)} /> : <Onboarding onBack={() => setShowWelcome(true)} />}</>;
   const m = s.merchant;
   const nav = [
     { to: "/" as const, label: "الرئيسية", icon: Home },

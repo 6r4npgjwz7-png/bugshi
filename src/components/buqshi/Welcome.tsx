@@ -72,6 +72,9 @@ export function Welcome({ onLogin, loginLabel = "تسجيل الدخول" }: { o
         </section>
 
         <section aria-label="مميزات بُقشي" className="mt-10 grid gap-3 sm:mt-12 sm:grid-cols-3 sm:gap-5">
+          <h2 className="mx-auto mb-5 max-w-3xl text-center text-4xl font-bold leading-[1.55] text-welcome-foreground sm:col-span-3 sm:text-5xl sm:leading-[1.5]">
+            كل ما تحتاجه لإدارة بقالتك بسهولة في مكان واحد
+          </h2>
           {features.map(({ icon: Icon, title, text }) => (
             <article key={title} className="rounded-lg border border-welcome-border bg-welcome-surface p-5 sm:p-6">
               <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 sm:grid-cols-1">
@@ -79,7 +82,7 @@ export function Welcome({ onLogin, loginLabel = "تسجيل الدخول" }: { o
                   <Icon aria-hidden className="size-6" />
                 </span>
                 <div>
-                  <h2 className="text-base font-bold text-welcome-foreground">{title}</h2>
+                  <h3 className="text-base font-bold text-welcome-foreground">{title}</h3>
                   <p className="mt-2 text-sm leading-7 text-welcome-muted">{text}</p>
                 </div>
               </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applySale, applyPayment, applyRestock, customerStatement, dayReport, stockLabel, type State } from "@/lib/ledger";
+import { applySale, applyPayment, applyRestock, customerStatement, dayReport, matchProduct, stockLabel, type State } from "@/lib/ledger";
 
 const base: State = {
   merchant: null, cashToday: 0, salesToday: 0, salesYesterday: 0, log: [],
@@ -54,6 +54,37 @@ describe("ledger", () => {
     s = applyPayment(s, "a", 5000, iso);
     const r = dayReport(s.log, `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`);
     expect(r.sales).toBe(32000); expect(r.cash).toBe(10000); expect(r.credit).toBe(22000); expect(r.collected).toBe(5000);
+  });
+});
+
+describe("smart sale product matching and prices", () => {
+  const products: State["products"] = [
+    { id: "f", name: "رز الفايق 10 كيلو", price: 15000, unit: "حبة", stock: 10, minStock: 2, sold7d: 0, soldPrev7d: 0 },
+    { id: "s", name: "رز الشعلان 10 كيلو", price: 14000, unit: "حبة", stock: 10, minStock: 2, sold7d: 0, soldPrev7d: 0 },
+  ];
+  it("selects a fully named product exactly", () => {
+    expect(matchProduct(products, "رز الفايق 10 كيلو").product?.id).toBe("f");
+  });
+  it("shows both rice types instead of choosing the first similar name", () => {
+    const match = matchProduct(products, "رز");
+    expect(match.product).toBeUndefined();
+    expect(match.candidates.map((p) => p.id)).toEqual(["f", "s"]);
+  });
+  it("does not link an unknown product to a similar product", () => {
+    const match = matchProduct(products, "رز مزة");
+    expect(match.product).toBeUndefined();
+  });
+  it("keeps the stored price when this sale uses 500 instead of 1800", () => {
+    const state: State = { ...base, products: [{ id: "r", name: "رز الشعلان كيلو", price: 1800, unit: "كيلو", stock: 20, minStock: 2, sold7d: 0, soldPrev7d: 0 }] };
+    const s = applySale(state, { customer: "", paid: 500, items: [{ name: "رز الشعلان كيلو", qty: 1, price: 500, unit: "كيلو", size: 1, productId: "r" }] });
+    expect(s.products[0]?.price).toBe(1800);
+    expect(s.log[0]?.items[0]?.price).toBe(500);
+    expect(s.products[0]?.stock).toBe(19);
+  });
+  it("adds an explicitly new product instead of attaching it to a similar name", () => {
+    const s = applySale({ ...base, products }, { customer: "", paid: 1000, items: [{ name: "رز مزة", qty: 1, price: 1000, unit: "كيلو", size: 1, createNew: true }] });
+    expect(s.products.find((p) => p.name === "رز مزة")?.price).toBe(1000);
+    expect(s.products.find((p) => p.id === "f")?.stock).toBe(10);
   });
 });
 

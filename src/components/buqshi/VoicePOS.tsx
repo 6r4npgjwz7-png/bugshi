@@ -9,10 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { parsePayment, parseRestock, parseSale, transcribeVoice } from "@/lib/ai.functions";
 import { useStore, setState } from "@/lib/store";
-import { applyPayment, applyRestock, applySale, bagsOf, currency, findProduct, fmt, norm, pickUnit, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
+import { applyPayment, applyRestock, applySale, bagsOf, currency, findProduct, fmt, matchProduct, norm, pickUnit, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
 type Mode = "sale" | "payment" | "restock";
+type ReviewItem = Sale["items"][number] & { candidates?: Product[] | undefined; priceConfirmed?: boolean | undefined };
+type ReviewSale = Omit<Sale, "items"> & { items: ReviewItem[] };
 const MODES = [
   { id: "sale" as const, title: "بيع", sub: "كاش أو دين على زبون", icon: ShoppingCart, example: "سجل على أبو صقر 2 كيلو رز الشعلان وخمس علب تونة، دفع 3 آلاف والباقي آجل" },
   { id: "payment" as const, title: "تسديد دين", sub: "زبون سدد من اللي عليه", icon: HandCoins, example: "أبو صقر سدد عشرة آلاف" },
@@ -34,7 +36,7 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
-  const [sale, setSale] = useState<Sale | null>(null);
+  const [sale, setSale] = useState<ReviewSale | null>(null);
   const [pay, setPay] = useState<{ customerId: string; amount: number } | null>(null);
   const [stock, setStock] = useState<RestockItem[] | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
@@ -76,11 +78,13 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
       if (mode === "sale") {
         const res = await parse({ data: { text, products: productsCtx, customers: s.customers.map((c) => c.name) } });
         if ("error" in res) { toast.error(res.error); return; }
-        setSale({ customer: res.sale.customer, paid: res.sale.paid, items: res.sale.items.map((i) => {
-          const p = findProduct(s.products, i.name);
-          if (!p) return { name: i.name, qty: i.qty, price: i.price, unit: i.unit || "حبة", size: 1 };
+        setSale({ customer: res.sale.customer, paid: res.sale.paid, items: res.sale.items.map((i): ReviewItem => {
+          const match = matchProduct(s.products, i.name);
+          const p = match.product;
+          if (!p) return { name: i.name, qty: i.qty, price: i.price, unit: i.unit || "حبة", size: 1, candidates: match.candidates, priceConfirmed: true };
           const u = pickUnit(p, i.unit);
-          return { name: p.name, qty: i.qty, price: i.price || u.price, unit: u.unit, size: u.size, productId: p.id };
+          const price = i.price || u.price;
+          return { name: p.name, qty: i.qty, price, unit: u.unit, size: u.size, productId: p.id, priceConfirmed: price === u.price };
         }) });
       } else if (mode === "payment") {
         const res = await parsePay({ data: { text, customers: s.customers.map((c) => c.name) } });
@@ -130,9 +134,14 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
     if (sale) {
       const total = saleTotal(sale); const debt = Math.max(0, total - sale.paid);
-      const upd = (i: number, patch: Partial<Sale["items"][number]>) => setSale({ ...sale, items: sale.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
+      const upd = (i: number, patch: Partial<ReviewItem>) => setSale({ ...sale, items: sale.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
+      const storedPrice = (it: ReviewItem) => {
+        const p = it.productId ? s.products.find((x) => x.id === it.productId) : undefined;
+        return p ? (unitOptions(p).find((o) => o.unit === it.unit && o.size === it.size)?.price ?? p.price) : undefined;
+      };
+      const invalid = sale.items.some((it) => !it.productId && !it.createNew || it.qty <= 0 || it.price <= 0 || (storedPrice(it) !== undefined && storedPrice(it) !== it.price && !it.priceConfirmed));
       const confirm = () => {
-        if (sale.items.some((i) => !i.productId && i.price <= 0)) { toast.error("حدد سعر الأصناف الجديدة"); return; }
+        if (invalid) { toast.error("حدد المنتج والكمية والسعر، وأكد أي سعر مختلف"); return; }
         setState((st) => applySale(st, sale)); done("تم قيد المبيعة وتحديث المخزون");
       };
       return (
@@ -140,18 +149,49 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
           <div className="space-y-1.5"><label className="text-xs text-muted-foreground">الزبون (اتركه فارغاً للبيع النقدي)</label><Input value={sale.customer} onChange={(e) => setSale({ ...sale, customer: e.target.value })} /></div>
           {sale.items.map((it, i) => {
             const p = it.productId ? s.products.find((x) => x.id === it.productId) : undefined;
+            const listed = storedPrice(it);
+            const differentPrice = listed !== undefined && listed !== it.price;
+            const options = it.candidates?.length ? it.candidates : s.products;
             return (
               <div key={i} className="space-y-2 rounded-2xl border bg-card p-3">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                  <p className="truncate font-semibold">{it.name} {!it.productId && <Badge className="ms-1 bg-accent text-accent-foreground">صنف جديد</Badge>}</p>
+                  <p className="truncate font-semibold">{it.name} {it.createNew && <Badge className="ms-1 bg-accent text-accent-foreground">منتج جديد</Badge>}</p>
                   <button aria-label="حذف" onClick={() => setSale({ ...sale, items: sale.items.filter((_, j) => j !== i) })}><Trash2 className="size-4 text-muted-foreground" /></button>
                 </div>
-                {p && unitToggle(p, it.unit, (o) => upd(i, { unit: o.unit, price: o.price, size: o.size }))}
+                {!p && !it.createNew && (
+                  <div className="space-y-2 rounded-xl bg-secondary p-3">
+                    <p className="text-xs leading-5">{it.candidates?.length ? "الاسم غير محدد. اختر المنتج المقصود ولم يتم اختيار أي نوع تلقائياً:" : "لم أجد تطابقاً واضحاً. اختر منتجاً موجوداً أو أضفه كمنتج جديد:"}</p>
+                    <select aria-label={`اختر المنتج للصنف ${it.name}`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value="" onChange={(e) => {
+                      const chosen = s.products.find((x) => x.id === e.target.value);
+                      if (!chosen) return;
+                      const u = pickUnit(chosen, it.unit);
+                      upd(i, { name: chosen.name, productId: chosen.id, unit: u.unit, size: u.size, price: it.price > 0 ? it.price : u.price, priceConfirmed: it.price <= 0 || it.price === u.price, candidates: [], createNew: false });
+                    }}>
+                      <option value="">اختر المنتج</option>
+                      {options.map((x) => <option key={x.id} value={x.id}>{x.name} — {fmt(x.price)}</option>)}
+                    </select>
+                    <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => upd(i, { createNew: true, candidates: [], priceConfirmed: true })}>إضافة «{it.name}» كمنتج جديد</Button>
+                  </div>
+                )}
+                {it.createNew && <button type="button" className="text-xs text-primary underline" onClick={() => upd(i, { createNew: false, candidates: matchProduct(s.products, it.name).candidates })}>اختيار منتج موجود بدلاً منه</button>}
+                {p && unitToggle(p, it.unit, (o) => upd(i, { unit: o.unit, price: o.price, size: o.size, priceConfirmed: true }))}
                 <div className="grid grid-cols-3 gap-2">
                   <Num label={`الكمية (${it.unit})`} value={it.qty} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
-                  <Num label={`سعر ال${it.unit}`} value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0 })} />
+                  <Num label={`سعر ال${it.unit}`} value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0, priceConfirmed: listed !== undefined && Number(v) === listed })} />
                   <div className="flex flex-col justify-end text-xs"><span className="text-muted-foreground">المجموع</span><span className="py-2 font-bold">{fmt(it.qty * it.price)}</span></div>
                 </div>
+                {(it.qty <= 0 || it.price <= 0) && <p className="text-xs text-destructive">الكمية والسعر يجب أن يكونا أكبر من صفر</p>}
+                {differentPrice && (
+                  <div className="space-y-2 rounded-xl border border-accent bg-accent/10 p-3 text-xs leading-5">
+                    <p>السعر المسجل هو <b>{fmt(listed)} {cur}</b>، والمذكور لهذه العملية <b>{fmt(it.price)} {cur}</b>. لن يتغير سعر المنتج في المخزون.</p>
+                    {it.priceConfirmed ? <p className="font-semibold text-primary">تم تأكيد سعر هذه العملية فقط.</p> : (
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" size="sm" onClick={() => upd(i, { priceConfirmed: true })}>تأكيد {fmt(it.price)} لهذه العملية</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => upd(i, { price: listed, priceConfirmed: true })}>استخدام السعر المسجل</Button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             );
           })}
@@ -161,7 +201,8 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
             <div><p className="text-xs text-muted-foreground">آجل (دين)</p><p className="font-bold text-accent-foreground">{fmt(debt)}</p></div>
           </div>
           {debt > 0 && !sale.customer.trim() && <p className="text-xs text-destructive">حدد اسم الزبون لقيد الدين</p>}
-          <Button className="h-12 w-full text-base" disabled={sale.items.length === 0 || (debt > 0 && !sale.customer.trim())} onClick={confirm}>تأكيد وقيد المبيعة · {fmt(total)} {cur}</Button>
+          {invalid && <p className="text-xs text-destructive">راجع كل صنف: حدد المنتج والكمية والسعر وأكد اختلاف السعر إن وجد.</p>}
+          <Button className="h-12 w-full text-base" disabled={sale.items.length === 0 || invalid || (debt > 0 && !sale.customer.trim())} onClick={confirm}>تأكيد وقيد المبيعة · {fmt(total)} {cur}</Button>
           <Button variant="ghost" className="w-full" onClick={() => setSale(null)}>رجوع للتعديل</Button>
         </div>
       );

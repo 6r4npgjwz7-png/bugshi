@@ -10,7 +10,7 @@ export interface Merchant { name: string; phone: string; shop: string; region: R
 export interface LogEntry { id: string; date: string; kind: "sale" | "payment" | "restock"; customer: string; items: LineItem[]; total: number; paid: number; debt: number }
 export interface State { merchant: Merchant | null; products: Product[]; customers: Customer[]; cashToday: number; salesToday: number; salesYesterday: number; log: LogEntry[] }
 /** size = how many small units one `unit` of this line takes from stock (1 for the small unit). */
-export interface SaleItem { name: string; qty: number; price: number; unit: string; size: number; productId?: string | undefined }
+export interface SaleItem { name: string; qty: number; price: number; unit: string; size: number; productId?: string | undefined; createNew?: boolean | undefined }
 export interface Sale { customer: string; items: SaleItem[]; paid: number }
 export interface RestockItem { name: string; qty: number; inBulk: boolean; productId?: string | undefined; unit: string; price: number; bulk?: Bulk | undefined; size?: number | undefined }
 export interface UnitOption { unit: string; price: number; size: number }
@@ -22,6 +22,18 @@ export function findProduct(products: Product[], name: string) {
   const n = norm(name);
   if (!n) return undefined;
   return products.find((p) => norm(p.name) === n) ?? products.find((p) => norm(p.name).includes(n) || n.includes(norm(p.name)));
+}
+
+const productKey = (name: string) => norm(name).split(" ").map((word) => word.replace(/^ال/, "")).join(" ");
+export interface ProductMatch { product?: Product | undefined; candidates: Product[] }
+/** Auto-selects only one exact product. Partial or duplicate matches must be chosen by the merchant. */
+export function matchProduct(products: Product[], name: string): ProductMatch {
+  const key = productKey(name);
+  if (!key) return { candidates: [] };
+  const exact = products.filter((p) => productKey(p.name) === key);
+  if (exact.length === 1) return { product: exact[0], candidates: exact };
+  if (exact.length > 1) return { candidates: exact };
+  return { candidates: products.filter((p) => { const candidate = productKey(p.name); return candidate.includes(key) || key.includes(candidate); }) };
 }
 
 /** All sealed bag sizes of a product (main bulk first). */
@@ -63,7 +75,7 @@ export function applySale(state: State, sale: Sale, now = new Date().toISOString
   let products = state.products.map((p) => ({ ...p }));
   for (const it of sale.items) {
     const used = it.qty * (it.size || 1);
-    const p = (it.productId && products.find((x) => x.id === it.productId)) || findProduct(products, it.name);
+    const p = it.createNew ? undefined : (it.productId && products.find((x) => x.id === it.productId)) || findProduct(products, it.name);
     if (p) { p.stock = Math.max(0, p.stock - used); p.sold7d += used; }
     else products = [...products, { id: uid(), name: it.name, price: it.price, stock: 0, minStock: 5, unit: it.unit || "حبة", sold7d: it.qty, soldPrev7d: 0 }];
   }

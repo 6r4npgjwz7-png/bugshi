@@ -22,6 +22,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState(false);
   const [splash, setSplash] = useState(true);
   const [showWelcome, setShowWelcome] = useState(true);
+  const [homeOpen, setHomeOpen] = useState(false);
   const [tip, setTip] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSplash(false), 3200); return () => clearTimeout(t); }, []);
   useEffect(() => { if (hydrated && s.merchant) setTip(localStorage.getItem("buqshi-mic-tip") !== "1"); }, [hydrated, s.merchant]);
@@ -29,6 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const closeTip = () => { localStorage.setItem("buqshi-mic-tip", "1"); setTip(false); };
   if (!hydrated) return <Splash />;
   if (!s.merchant) return <>{splash && <Splash />}{showWelcome ? <Welcome onLogin={() => setShowWelcome(false)} /> : <Onboarding onBack={() => setShowWelcome(true)} />}</>;
+  if (homeOpen) return <Welcome onLogin={() => setHomeOpen(false)} loginLabel="الرجوع للتطبيق" />;
   const m = s.merchant;
   const nav = [
     { to: "/" as const, label: "الرئيسية", icon: Home },
@@ -49,6 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+          <button aria-label="الصفحة الرئيسية" title="الصفحة الرئيسية" onClick={() => setHomeOpen(true)} className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"><Home className="size-5" /></button>
           <button onClick={() => { setRate(String(m.sarRate)); setRateOpen(true); }} className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-3 py-1.5 text-xs font-semibold text-accent-foreground">
             <span>1 ر.س = {m.sarRate.toLocaleString("ar-EG")}</span>
             <Pencil className="size-3" />

@@ -23,7 +23,7 @@ const features = [
   },
 ];
 
-export function Welcome({ onLogin }: { onLogin: () => void }) {
+export function Welcome({ onLogin, loginLabel = "تسجيل الدخول" }: { onLogin: () => void; loginLabel?: string }) {
   const [guideOpen, setGuideOpen] = useState(false);
 
   return (
@@ -34,7 +34,7 @@ export function Welcome({ onLogin }: { onLogin: () => void }) {
           <span className="text-lg font-bold text-primary">بُقشي</span>
         </div>
         <Button variant="ghost" size="sm" onClick={onLogin} className="rounded-full px-3 font-semibold text-primary">
-          تسجيل الدخول
+          {loginLabel}
         </Button>
       </header>
 

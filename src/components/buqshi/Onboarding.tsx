@@ -32,7 +32,7 @@ export function Onboarding({ onBack }: { onBack: () => void }) {
     <div className="min-h-screen bg-linear-to-b from-secondary via-background to-secondary/60">
       <div className="mx-auto max-w-md px-5 pb-10 pt-5">
         <button type="button" onClick={onBack} className="mb-4 flex items-center gap-1.5 rounded-full px-2 py-1 text-sm font-semibold text-primary">
-          <ArrowRight className="size-4" /> رجوع
+          <ArrowRight className="size-4" /> ارجع للصفحة الرئيسية
         </button>
         <div className="relative mx-auto flex flex-col items-center">
           <div aria-hidden className="absolute inset-x-6 top-4 h-36 rounded-full bg-primary/15 blur-3xl" />

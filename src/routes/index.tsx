@@ -8,16 +8,32 @@ import { daysLeft, fmt, needsReorder, currency, stockLabel } from "@/lib/ledger"
 import { askAssistant } from "@/lib/ai.functions";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import ogShare from "@/assets/og-share.jpg.asset.json";
 
 export const Route = createFileRoute("/")({
-  head: () => ({ meta: [
-    { title: "لوحة التحكم — بُقشي" },
-    { name: "description", content: "ملخص ذكي لأداء بقالتك: المبيعات والديون والمخزون." },
-    { property: "og:title", content: "لوحة التحكم — بُقشي" },
-    { property: "og:description", content: "ملخص ذكي لأداء بقالتك: المبيعات والديون والمخزون." },
-    { property: "og:type", content: "website" },
-    { name: "twitter:card", content: "summary_large_image" },
-  ] }),
+  head: () => {
+    const t = "بُقشي إدارة ذكية لبقالتك";
+    const d = "منصة ذكية تساعدك على إدارة بقالتك بمساعدة الذكاء الاصطناعي";
+    const img = `https://bugshi.lovable.app${ogShare.url}`;
+    return {
+      meta: [
+        { title: t },
+        { name: "description", content: d },
+        { property: "og:title", content: t },
+        { property: "og:description", content: d },
+        { property: "og:type", content: "website" },
+        { property: "og:url", content: "https://bugshi.lovable.app/" },
+        { property: "og:image", content: img },
+        { property: "og:image:width", content: "1200" },
+        { property: "og:image:height", content: "630" },
+        { name: "twitter:card", content: "summary_large_image" },
+        { name: "twitter:title", content: t },
+        { name: "twitter:description", content: d },
+        { name: "twitter:image", content: img },
+      ],
+      links: [{ rel: "canonical", href: "https://bugshi.lovable.app/" }],
+    };
+  },
   component: Dashboard,
 });
 

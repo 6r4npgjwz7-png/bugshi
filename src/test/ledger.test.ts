@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { applySale, applyPayment, applyRestock, customerStatement, dayReport, matchProduct, stockLabel, type State } from "@/lib/ledger";
+import { applySale, applyPayment, applyRestock, customerStatement, dayReport, matchProduct, matchSpokenProduct, spokenQuantity, stockLabel, type State, type Receipt } from "@/lib/ledger";
 
 const base: State = {
   merchant: null, cashToday: 0, salesToday: 0, salesYesterday: 0, log: [],
@@ -116,5 +116,103 @@ describe("customer statement", () => {
     expect(statement).toContain("المدفوع ٣٬٠٠٠ ر.ي قديم · الآجل ٧٬٠٠٠ ر.ي قديم");
     expect(statement).toContain("المبلغ المسدد: ٢٬٠٠٠ ر.ي قديم");
     expect(statement).toContain("الرصيد المتبقي: ٥٬٠٠٠ ر.ي قديم");
+  });
+});
+
+describe("merchant trial regressions", () => {
+  it("does not trust an AI-expanded rice size when the merchant only named the brand", () => {
+    const products = [10, 1].map((size) => ({ ...base.products[0], id: String(size), name: `رز الشعلان ${size} كيلو`, price: 1800, unit: "حبة", stock: 20, minStock: 2, sold7d: 0, soldPrev7d: 0 }));
+    const result = matchSpokenProduct(products, "رز الشعلان 10 كيلو", "سجل بيع 3 أكياس من رز الشعلان");
+    expect(result.product).toBeUndefined();
+    expect(result.candidates.map((p) => p.id)).toEqual(["10", "1"]);
+  });
+  it("does not trust an invented chocolate type", () => {
+    const products = ["جالكسي", "كيت كات"].map((brand) => ({ id: brand, name: `شوكولاتة ${brand}`, price: 500, unit: "حبة", stock: 10, minStock: 2, sold7d: 0, soldPrev7d: 0 }));
+    const result = matchSpokenProduct(products, "شوكولاتة جالكسي", "سجل بيع 3 شوكولاتة");
+    expect(result.product).toBeUndefined(); expect(result.candidates).toHaveLength(2);
+  });
+  it("keeps a fully named product resolvable from the original command", () => {
+    expect(matchSpokenProduct(base.products, "رز الشعلان", "سجل بيع 3 رز الشعلان").product?.id).toBe("r");
+  });
+  it("adds the merchant-edited milk name and records 2 units at 300", () => {
+    const state = applySale(base, { customer: "", paid: 600, items: [{ name: "حليب جديد", qty: 2, price: 300, unit: "علبة", size: 1, createNew: true }] });
+    expect(state.products.find((p) => p.name === "حليب جديد")?.price).toBe(300);
+    expect(state.log[0]?.total).toBe(600);
+  });
+  it("adds 5 new biscuits at 100 as a 500 debt for Ahmad", () => {
+    const state = applySale(base, { customer: "أحمد", paid: 0, items: [{ name: "بسكويت جديد", qty: 5, price: 100, unit: "قطعة", size: 1, createNew: true }] });
+    expect(state.customers.find((c) => c.name === "أحمد")?.balance).toBe(500);
+    expect(state.products.find((p) => p.name === "بسكويت جديد")).toBeDefined();
+  });
+  it("rejects a 200 payment when Ahmad has zero debt without changing the state", () => {
+    const state = { ...base, customers: [{ id: "a", name: "أحمد", balance: 0, txns: [] }] };
+    const before = JSON.stringify(state);
+    expect(() => applyPayment(state, "a", 200)).toThrow();
+    expect(JSON.stringify(state)).toBe(before);
+  });
+  it("rejects 300 from a missing customer without creating cash or a log", () => {
+    expect(() => applyPayment(base, "missing", 300)).toThrow();
+    expect(base.log).toHaveLength(0); expect(base.cashToday).toBe(0);
+  });
+  it("rejects repayment greater than the debt", () => {
+    expect(() => applyPayment(base, "a", 10001)).toThrow();
+    expect(base.customers[0]?.balance).toBe(10000);
+  });
+  it("does not create a customer for a named cash sale of 2 sugar at 250", () => {
+    const state = applySale(base, { customer: "محمد", paid: 500, items: [{ name: "سكر", qty: 2, price: 250, unit: "كيلو", size: 1, createNew: true }] });
+    expect(state.customers).toEqual(base.customers);
+    expect(state.log[0]?.customer).toBe("محمد"); expect(state.salesToday).toBe(500);
+  });
+  it("does not update an existing debtor's file for a fully paid sale", () => {
+    const state = applySale(base, { customer: "أبو صقر", paid: 2000, items: [kg(2)] });
+    expect(state.customers).toEqual(base.customers);
+    expect(state.log[0]?.total).toBe(2000);
+  });
+  it("rejects a missing quantity instead of selling one", () => {
+    expect(() => applySale(base, { customer: "أحمد", paid: 0, items: [kg(0)] })).toThrow();
+    expect(base.products[0]?.stock).toBe(200);
+  });
+  it("does not accept an AI default of 1 without a quoted quantity", () => {
+    expect(spokenQuantity(1, "", "سجل بيع رز الشعلان بالدين", base.products, "رز الشعلان")).toBe(0);
+  });
+  it("does not count the 10 kilo package weight as the quantity", () => {
+    const product = { id: "r10", name: "رز الشعلان 10 كيلو", price: 1800, unit: "حبة", stock: 20, minStock: 2, sold7d: 0, soldPrev7d: 0 };
+    expect(spokenQuantity(10, "10 كيلو", "سجل بيع رز الشعلان 10 كيلو للزبون أحمد بالدين", [product], product.name)).toBe(0);
+    expect(spokenQuantity(3, "3 أكياس", "سجل بيع 3 أكياس من رز الشعلان", [product], "رز الشعلان")).toBe(3);
+  });
+  it("can record a valid repayment while a separate zero-debt entry remains rejected", () => {
+    const state = { ...base, customers: [...base.customers, { id: "zero", name: "أحمد", balance: 0, txns: [] }] };
+    expect(() => applyPayment(state, "zero", 200)).toThrow();
+    const next = applyPayment(state, "a", 300);
+    expect(next.customers.find((c) => c.id === "a")?.balance).toBe(9700);
+    expect(next.customers.find((c) => c.id === "zero")?.balance).toBe(0);
+    expect(next.log).toHaveLength(1); expect(next.cashToday).toBe(300);
+  });
+  it("rejects ambiguous restock without changing the first product", () => {
+    expect(() => applyRestock(base, [{ name: "رز", qty: 5, price: 1000, unit: "حبة", inBulk: false }])).toThrow();
+    expect(base.products[0]?.stock).toBe(200);
+  });
+  it("restocks a confirmed new oil independently of an existing similar name", () => {
+    const state = applyRestock(base, [{ name: "رز", qty: 5, price: 1000, unit: "حبة", inBulk: false, createNew: true }]);
+    expect(state.products.find((p) => p.name === "رز")?.stock).toBe(5);
+    expect(state.products[0]?.stock).toBe(200);
+  });
+});
+
+describe("transfer receipt payments", () => {
+  const receipt: Receipt = { reference: "TR-123", provider: "الكريمي", currency: "YER", date: "2026-11-29", sender: "المرسل", recipient: "التاجر" };
+  it("records one confirmed transfer and reduces the debt by the amount only", () => {
+    const state = applyPayment(base, "a", 5000, "2026-11-29T12:00:00Z", receipt);
+    expect(state.customers[0]?.balance).toBe(5000);
+    expect(state.log[0]?.receipt?.reference).toBe("TR-123");
+    expect(dayReport(state.log, "2026-11-29").collected).toBe(5000);
+  });
+  it("rejects a duplicate receipt after serializing and reloading the state", () => {
+    const state: State = JSON.parse(JSON.stringify(applyPayment(base, "a", 2000, "2026-11-29T12:00:00Z", receipt)));
+    expect(() => applyPayment(state, "a", 2000, "2026-11-29T13:00:00Z", receipt)).toThrow();
+    expect(state.customers[0]?.balance).toBe(8000); expect(state.log).toHaveLength(1);
+  });
+  it("requires a transaction reference before recording a receipt", () => {
+    expect(() => applyPayment(base, "a", 2000, "2026-11-29T12:00:00Z", { ...receipt, reference: "" })).toThrow();
   });
 });

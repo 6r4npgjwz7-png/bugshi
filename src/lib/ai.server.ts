@@ -2,12 +2,12 @@ import { generateResponse, GatewayError } from "@lovable.dev/ai-gateway";
 
 type Fmt = { type: "json_schema"; name: string; schema: Record<string, unknown>; strict: true };
 
-export async function askModel(instructions: string, input: string, format?: Fmt): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+export async function askModel(instructions: string, input: string, format?: Fmt, image?: string): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   try {
     const res = await generateResponse({
       model: "openai/gpt-6-astra",
       instructions,
-      input: [{ role: "user", content: input }],
+      input: [{ role: "user", content: image ? [{ type: "input_text", text: input }, { type: "input_image", image_url: image, detail: "high" }] : input }],
       ...(format ? { text: { format } } : {}),
     });
     let text = "";

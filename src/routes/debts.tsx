@@ -3,7 +3,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Copy, MessageCircle } from "lucide-react";
 import { useStore, setState } from "@/lib/store";
-import { applyPayment, currency, customerStatement, fmt } from "@/lib/ledger";
+import { applyPayment, currency, customerStatement, fmt, paymentError } from "@/lib/ledger";
+import { ReceiptPayment } from "@/components/buqshi/ReceiptPayment";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ function Debts() {
   const s = useStore();
   const [openId, setOpenId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
+  const [receiptOpen, setReceiptOpen] = useState(false);
   if (!s.merchant) return null;
   const cur = currency(s.merchant.region);
   const list = [...s.customers].sort((a, b) => b.balance - a.balance);
@@ -42,7 +44,7 @@ function Debts() {
       <ul className="space-y-2">
         {list.map((x) => (
           <li key={x.id}>
-            <button onClick={() => { setOpenId(x.id); setAmount(""); }} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-3 text-start shadow-sm">
+            <button onClick={() => { setOpenId(x.id); setAmount(""); setReceiptOpen(false); }} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-3 text-start shadow-sm">
               <span className="flex size-10 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground">{x.name.charAt(0)}</span>
               <span className="min-w-0"><span className="block truncate font-semibold">{x.name}</span><span className="text-xs text-muted-foreground">{x.txns.length} عمليات</span></span>
               <span className={x.balance > 0 ? "font-bold text-accent-foreground" : "text-sm text-success"}>{x.balance > 0 ? fmt(x.balance) : "مسدد"}</span>
@@ -61,10 +63,16 @@ function Debts() {
                 <Button type="button" className="h-11" onClick={() => window.open(`https://wa.me/?text=${encodeURIComponent(statement)}`, "_blank", "noopener,noreferrer")}><MessageCircle className="size-4" /> إرسال واتساب</Button>
               </div>
               <p className="-mt-2 text-center text-[11px] leading-5 text-muted-foreground">يشمل الكشف كل العمليات والرصيد المتبقي، ويمكنك نسخه أو فتحه في واتساب.</p>
-              <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const v = Number(amount); if (v <= 0) return; setState((st) => applyPayment(st, c.id, v)); setAmount(""); toast.success("تم تسجيل السداد"); }}>
+              <form className="flex gap-2" onSubmit={(e) => {
+                e.preventDefault();
+                try { setState((st) => applyPayment(st, c.id, Number(amount))); setAmount(""); toast.success("تم تسجيل السداد"); }
+                catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تسجيل السداد"); }
+              }}>
                 <Input inputMode="numeric" placeholder="مبلغ السداد" value={amount} onChange={(e) => setAmount(e.target.value)} />
-                <Button type="submit">تسجيل سداد</Button>
+                <Button type="submit" disabled={!!paymentError(s, c.id, Number(amount))}>تأكيد السداد</Button>
               </form>
+              {(amount || c.balance <= 0) && paymentError(s, c.id, Number(amount)) && <p role="alert" className="text-xs text-destructive">{paymentError(s, c.id, Number(amount))}</p>}
+              {receiptOpen ? <ReceiptPayment key={c.id} customer={c} onClose={() => setReceiptOpen(false)} /> : <Button variant="outline" className="w-full" disabled={c.balance <= 0} onClick={() => setReceiptOpen(true)}>تسديد بسند تحويل</Button>}
               <h3 className="font-semibold">العمليات</h3>
               {c.txns.length === 0 && <p className="text-sm text-muted-foreground">رصيد سابق بدون تفاصيل.</p>}
               <ul className="space-y-2">
@@ -73,6 +81,7 @@ function Debts() {
                     <div className="flex justify-between"><span className="font-semibold">{t.kind === "sale" ? "مبيعة" : "سداد"}</span><span className="text-xs text-muted-foreground">{new Date(t.date).toLocaleDateString("ar-EG")}</span></div>
                     {t.items.map((i, k) => <p key={k} className="text-muted-foreground">{i.qty} {i.unit ?? "×"} {i.name} — {fmt(i.qty * i.price)}</p>)}
                     <p className="mt-1">{t.kind === "sale" ? <>كاش {fmt(t.paid)} · <span className="font-semibold text-accent-foreground">آجل {fmt(t.debt)}</span></> : <span className="font-semibold text-success">دفع {fmt(t.paid)}</span>}</p>
+                    {t.receipt && <p className="mt-1 text-xs text-muted-foreground">سند تحويل: {t.receipt.provider} · رقم العملية {t.receipt.reference}</p>}
                   </li>
                 ))}
               </ul>

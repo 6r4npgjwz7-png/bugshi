@@ -37,3 +37,6 @@ use the editor.
 - Every sale/payment/restock appends to `state.log`; the Reports tab computes day totals from it via `dayReport` in ledger.ts.
 - Report PDF is rendered client-side (html-to-image → jspdf, dynamic imports) so Arabic shaping comes from the browser.
 - Keep welcome-page palette tokens scoped to `.buqshi-welcome` so the shared usage guide adapts without changing the merchant dashboard theme.
+- Resolve AI product names against the original merchant text before selecting an exact product; otherwise require a manual product choice, because a model may invent a brand or size.
+- Validate payments and quantities in the ledger as well as review screens; process batch payments independently so invalid entries cannot change cash, debt or reports.
+- Receipt images are transient client previews sent to the existing AI server function only on explicit request; persist reviewed receipt metadata with confirmed payments, never images, and reject duplicate references to prevent repeated deductions.

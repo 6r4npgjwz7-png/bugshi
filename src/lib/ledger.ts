@@ -4,15 +4,16 @@ export interface Bulk { unit: string; price: number; size: number }
 /** stock, minStock, sold7d are counted in the small unit (`unit`). */
 export interface Product { id: string; name: string; price: number; stock: number; minStock: number; unit: string; bulk?: Bulk | undefined; bags?: Bulk[] | undefined; sold7d: number; soldPrev7d: number }
 export interface LineItem { name: string; qty: number; price: number; unit?: string | undefined }
-export interface Txn { id: string; date: string; kind: "sale" | "payment"; items: LineItem[]; total: number; paid: number; debt: number }
+export interface Receipt { reference: string; provider: string; currency: string; date: string; sender: string; recipient: string }
+export interface Txn { receipt?: Receipt; id: string; date: string; kind: "sale" | "payment"; items: LineItem[]; total: number; paid: number; debt: number }
 export interface Customer { id: string; name: string; phone?: string; balance: number; txns: Txn[] }
 export interface Merchant { name: string; phone: string; shop: string; region: Region; sarRate: number }
-export interface LogEntry { id: string; date: string; kind: "sale" | "payment" | "restock"; customer: string; items: LineItem[]; total: number; paid: number; debt: number }
+export interface LogEntry { receipt?: Receipt; id: string; date: string; kind: "sale" | "payment" | "restock"; customer: string; items: LineItem[]; total: number; paid: number; debt: number }
 export interface State { merchant: Merchant | null; products: Product[]; customers: Customer[]; cashToday: number; salesToday: number; salesYesterday: number; log: LogEntry[] }
 /** size = how many small units one `unit` of this line takes from stock (1 for the small unit). */
 export interface SaleItem { name: string; qty: number; price: number; unit: string; size: number; productId?: string | undefined; createNew?: boolean | undefined }
 export interface Sale { customer: string; items: SaleItem[]; paid: number }
-export interface RestockItem { name: string; qty: number; inBulk: boolean; productId?: string | undefined; unit: string; price: number; bulk?: Bulk | undefined; size?: number | undefined }
+export interface RestockItem { createNew?: boolean | undefined; name: string; qty: number; inBulk: boolean; productId?: string | undefined; unit: string; price: number; bulk?: Bulk | undefined; size?: number | undefined }
 export interface UnitOption { unit: string; price: number; size: number }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -21,10 +22,10 @@ export const norm = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCod
 export function findProduct(products: Product[], name: string) {
   const n = norm(name);
   if (!n) return undefined;
-  return products.find((p) => norm(p.name) === n) ?? products.find((p) => norm(p.name).includes(n) || n.includes(norm(p.name)));
+  return matchProduct(products, name).product;
 }
 
-const productKey = (name: string) => norm(name).split(" ").map((word) => word.replace(/^ال/, "")).join(" ");
+const productKey = (name: string) => norm(norm(name).replace(/ارز/g, "رز").replace(/[،,؛;:!?؟]/g, " ")).split(" ").map((word) => word.replace(/^ال/, "")).join(" ");
 export interface ProductMatch { product?: Product | undefined; candidates: Product[] }
 /** Auto-selects only one exact product. Partial or duplicate matches must be chosen by the merchant. */
 export function matchProduct(products: Product[], name: string): ProductMatch {
@@ -34,6 +35,25 @@ export function matchProduct(products: Product[], name: string): ProductMatch {
   if (exact.length === 1) return { product: exact[0], candidates: exact };
   if (exact.length > 1) return { candidates: exact };
   return { candidates: products.filter((p) => { const candidate = productKey(p.name); return candidate.includes(key) || key.includes(candidate); }) };
+}
+
+/** A model-expanded name is not evidence that the merchant named a size or brand. */
+export function matchSpokenProduct(products: Product[], name: string, original: string): ProductMatch {
+  const match = matchProduct(products, name);
+  const key = productKey(name);
+  if (match.product && (` ${productKey(original)} `).includes(` ${key} `)) return match;
+  return { candidates: products };
+}
+
+/** Require an actual count phrase outside product names, not a model default or package weight. */
+export function spokenQuantity(qty: number | null, quote: string | undefined, original: string, products: Product[], name: string): number {
+  if (qty === null || !Number.isFinite(qty) || qty <= 0 || !quote?.trim()) return 0;
+  let remainder = productKey(original);
+  const names = [...products.map((p) => p.name), name].sort((a, b) => b.length - a.length);
+  for (const item of names) remainder = remainder.split(productKey(item)).join(" ");
+  const evidence = productKey(quote);
+  if (!(` ${norm(remainder)} `).includes(` ${evidence} `)) return 0;
+  return /\d|واحد|اثن|اثنت|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع|عشر|عشرين|ثلاثين|اربعين|خمسين|ستين|سبعين|ثمانين|تسعين|مائه|ميه|تين|كيسين/.test(evidence) ? qty : 0;
 }
 
 /** All sealed bag sizes of a product (main bulk first). */
@@ -48,7 +68,7 @@ export function pickUnit(p: Product, said: string): UnitOption {
   const sizes = (n.match(/\d+(\.\d+)?/g) ?? []).map(Number);
   const bySize = /قطم|كيس|كرتون|دب|شوال|جوني|جونيه/.test(n) ? opts.find((o) => o.size > 1 && sizes.includes(o.size)) : undefined;
   if (bySize) return bySize;
-  return (n && opts.find((o) => norm(o.unit) === n || n.includes(norm(o.unit)) || norm(o.unit).includes(n))) || opts[0]!;
+  return (n && opts.find((o) => norm(o.unit) === n || n.includes(norm(o.unit)) || norm(o.unit).includes(n))) || { unit: p.unit, price: p.price, size: 1 };
 }
 
 export const qfmt = (n: number) => (Math.round(n * 100) / 100).toLocaleString("ar-EG");
@@ -69,19 +89,24 @@ const lines = (items: { name: string; qty: number; price: number; unit: string }
 
 /** Applies a confirmed sale: deducts stock (qty × unit size), adds unknown products, records cash and the remaining debt. */
 export function applySale(state: State, sale: Sale, now = new Date().toISOString()): State {
+  if (!sale.items.length || sale.items.some((i) => !i.name.trim() || !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price) || i.price <= 0)) throw new Error("حدد اسم المنتج والكمية والسعر قبل تسجيل البيع");
   const total = saleTotal(sale);
+  if (!Number.isFinite(total) || !Number.isFinite(sale.paid) || sale.paid < 0 || sale.paid > total) throw new Error("راجع المبلغ المدفوع");
+  if (total > sale.paid && !sale.customer.trim()) throw new Error("حدد الزبون لقيد الدين");
   const paid = Math.min(Math.max(sale.paid, 0), total);
   const debt = total - paid;
   let products = state.products.map((p) => ({ ...p }));
   for (const it of sale.items) {
     const used = it.qty * (it.size || 1);
-    const p = it.createNew ? undefined : (it.productId && products.find((x) => x.id === it.productId)) || findProduct(products, it.name);
+    const p = it.createNew ? undefined : it.productId ? products.find((x) => x.id === it.productId) : findProduct(products, it.name);
+    if (it.productId && !p) throw new Error("المنتج المحدد لم يعد موجوداً");
+    if (!p && !it.createNew && matchProduct(products, it.name).candidates.length) throw new Error("حدد المنتج المقصود أو أكد إضافته كمنتج جديد");
     if (p) { p.stock = Math.max(0, p.stock - used); p.sold7d += used; }
     else products = [...products, { id: uid(), name: it.name, price: it.price, stock: 0, minStock: 5, unit: it.unit || "حبة", sold7d: it.qty, soldPrev7d: 0 }];
   }
   let customers = state.customers;
   const cname = sale.customer.trim();
-  if (cname) {
+  if (cname && debt > 0) {
     const txn: Txn = { id: uid(), date: now, kind: "sale", items: lines(sale.items), total, paid, debt };
     const existing = customers.find((c) => norm(c.name) === norm(cname));
     customers = existing
@@ -92,24 +117,46 @@ export function applySale(state: State, sale: Sale, now = new Date().toISOString
   return { ...state, products, customers, cashToday: state.cashToday + paid, salesToday: state.salesToday + total, log: [entry, ...(state.log ?? [])] };
 }
 
-export function applyPayment(state: State, customerId: string, amount: number, now = new Date().toISOString()): State {
+export function paymentError(state: State, customerId: string, amount: number, receipt?: Receipt): string | null {
   const c = state.customers.find((x) => x.id === customerId);
-  const entry: LogEntry = { id: uid(), date: now, kind: "payment", customer: c?.name ?? "", items: [], total: 0, paid: amount, debt: -amount };
+  if (!c) return "الزبون غير موجود؛ اختره أو أضفه ثم سجّل دينه الصحيح أولاً";
+  if (c.balance <= 0) return `${c.name} ليس عليه دين مستحق`;
+  if (!Number.isFinite(amount) || amount <= 0) return "اكتب مبلغ سداد صحيحاً أكبر من صفر";
+  if (amount > c.balance) return "مبلغ السداد أكبر من الدين؛ راجع المبلغ قبل التأكيد";
+  if (receipt) {
+    if (!receipt.provider.trim()) return "اكتب اسم الشبكة أو البنك من السند";
+    if (!receipt.reference.trim()) return "اكتب رقم العملية من السند";
+    if ((state.log ?? []).some((e) => e.kind === "payment" && e.receipt && norm(e.receipt.reference) === norm(receipt.reference) && norm(e.receipt.provider) === norm(receipt.provider))) return "هذا السند مسجل سابقاً؛ لن يتم خصمه مرة ثانية";
+  }
+  return null;
+}
+
+export function applyPayment(state: State, customerId: string, amount: number, now = new Date().toISOString(), receipt?: Receipt): State {
+  const error = paymentError(state, customerId, amount, receipt);
+  if (error) throw new Error(error);
+  const c = state.customers.find((x) => x.id === customerId);
+  if (!c) throw new Error("الزبون غير موجود");
+  const details = receipt ? { receipt: { ...receipt } } : {};
+  const entry: LogEntry = { id: uid(), date: now, kind: "payment", customer: c.name, items: [], total: 0, paid: amount, debt: -amount, ...details };
   return {
     ...state,
     cashToday: state.cashToday + amount,
     log: [entry, ...(state.log ?? [])],
     customers: state.customers.map((x) => x.id === customerId
-      ? { ...x, balance: Math.max(0, x.balance - amount), txns: [{ id: uid(), date: now, kind: "payment" as const, items: [], total: 0, paid: amount, debt: -amount }, ...x.txns] }
+      ? { ...x, balance: x.balance - amount, txns: [{ id: uid(), date: now, kind: "payment" as const, items: [], total: 0, paid: amount, debt: -amount, ...details }, ...x.txns] }
       : x),
   };
 }
 
 /** Adds arriving goods to stock; new products keep the two prices the merchant typed. */
 export function applyRestock(state: State, items: RestockItem[], now = new Date().toISOString()): State {
+  if (!items.length || items.some((i) => !i.name.trim() || !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price) || i.price < 0)) throw new Error("حدد المنتج والكمية والسعر الصحيحين");
   let products = state.products.map((p) => ({ ...p }));
   for (const it of items) {
-    const p = (it.productId && products.find((x) => x.id === it.productId)) || findProduct(products, it.name);
+    const p = it.createNew ? undefined : it.productId ? products.find((x) => x.id === it.productId) : findProduct(products, it.name);
+    if (it.productId && !p) throw new Error("المنتج المحدد لم يعد موجوداً");
+    if (!p && !it.createNew && matchProduct(products, it.name).candidates.length) throw new Error("حدد المنتج المقصود أو أكد إضافته كمنتج جديد");
+    if (!p && it.price <= 0) throw new Error("حدد سعر المنتج الجديد");
     if (p) { if (it.price > 0) p.price = it.price; p.stock += it.qty * (it.size ?? (it.inBulk && p.bulk ? p.bulk.size : 1)); }
     else {
       const size = it.inBulk && it.bulk ? it.bulk.size : 1;

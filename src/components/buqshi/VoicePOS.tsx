@@ -9,12 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { parsePayment, parseRestock, parseSale, transcribeVoice } from "@/lib/ai.functions";
 import { useStore, setState } from "@/lib/store";
-import { applyPayment, applyRestock, applySale, bagsOf, currency, findProduct, fmt, matchProduct, norm, pickUnit, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
+import { applyPayment, applyRestock, applySale, bagsOf, currency, fmt, matchProduct, matchSpokenProduct, norm, paymentError, pickUnit, spokenQuantity, uid, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
 type Mode = "sale" | "payment" | "restock";
 type ReviewItem = Sale["items"][number] & { candidates?: Product[] | undefined; priceConfirmed?: boolean | undefined };
-type ReviewSale = Omit<Sale, "items"> & { items: ReviewItem[] };
+type ReviewSale = Omit<Sale, "items"> & { items: ReviewItem[]; paymentMode: "cash" | "credit" | "partial" };
+type PaymentReview = { customerId: string; name: string; amount: number; saved?: boolean };
+type ReviewStock = RestockItem & { candidates?: Product[] };
 const MODES = [
   { id: "sale" as const, title: "بيع", sub: "كاش أو دين على زبون", icon: ShoppingCart, example: "سجل على أبو صقر 2 كيلو رز الشعلان وخمس علب تونة، دفع 3 آلاف والباقي آجل" },
   { id: "payment" as const, title: "تسديد دين", sub: "زبون سدد من اللي عليه", icon: HandCoins, example: "أبو صقر سدد عشرة آلاف" },
@@ -37,8 +39,8 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const [busy, setBusy] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [sale, setSale] = useState<ReviewSale | null>(null);
-  const [pay, setPay] = useState<{ customerId: string; amount: number } | null>(null);
-  const [stock, setStock] = useState<RestockItem[] | null>(null);
+  const [pay, setPay] = useState<PaymentReview[] | null>(null);
+  const [stock, setStock] = useState<ReviewStock[] | null>(null);
   const rec = useRef<MediaRecorder | null>(null);
 
   const reset = () => { setSale(null); setPay(null); setStock(null); setText(""); };
@@ -78,32 +80,30 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
       if (mode === "sale") {
         const res = await parse({ data: { text, products: productsCtx, customers: s.customers.map((c) => c.name) } });
         if ("error" in res) { toast.error(res.error); return; }
-        setSale({ customer: res.sale.customer, paid: res.sale.paid, items: res.sale.items.map((i): ReviewItem => {
-          const match = matchProduct(s.products, i.name);
+        setSale({ customer: res.sale.customer, paid: res.sale.paid, paymentMode: res.sale.paymentMode, items: res.sale.items.map((i): ReviewItem => {
+          const match = matchSpokenProduct(s.products, i.name, text);
           const p = match.product;
-          if (!p) return { name: i.name, qty: i.qty, price: i.price, unit: i.unit || "حبة", size: 1, candidates: match.candidates, priceConfirmed: true };
+          if (!p) return { name: i.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), price: i.price, unit: i.unit || "حبة", size: 1, candidates: match.candidates, priceConfirmed: true };
           const u = pickUnit(p, i.unit);
           const price = i.price || u.price;
-          return { name: p.name, qty: i.qty, price, unit: u.unit, size: u.size, productId: p.id, priceConfirmed: price === u.price };
+          return { name: p.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), price, unit: u.unit, size: u.size, productId: p.id, priceConfirmed: price === u.price };
         }) });
       } else if (mode === "payment") {
         const res = await parsePay({ data: { text, customers: s.customers.map((c) => c.name) } });
         if ("error" in res) { toast.error(res.error); return; }
-        const c = s.customers.find((x) => norm(x.name) === norm(res.payment.customer)) ?? s.customers.find((x) => norm(x.name).includes(norm(res.payment.customer)) && res.payment.customer.trim());
-        setPay({ customerId: c?.id ?? "", amount: res.payment.amount });
+        setPay(res.payments.map((payment) => {
+          const matches = s.customers.filter((x) => norm(x.name) === norm(payment.customer));
+          return { customerId: matches.length === 1 ? matches[0]?.id ?? "" : "", name: payment.customer, amount: payment.amount };
+        }));
       } else {
         const res = await parseStock({ data: { text, products: productsCtx } });
         if ("error" in res) { toast.error(res.error); return; }
-        const merged: RestockItem[] = [];
-        for (const r of res.items.map((i): RestockItem => {
-          const p = findProduct(s.products, i.name);
-          if (p) { const u = pickUnit(p, i.unit); return { name: p.name, qty: i.qty, inBulk: u.size > 1, size: u.size, productId: p.id, unit: p.unit, price: i.price > 0 ? i.price : p.price }; }
-          return { name: i.name, qty: i.qty, inBulk: false, unit: "حبة", price: i.price > 0 ? i.price : 0 };
-        })) {
-          const same = merged.find((m) => norm(m.name) === norm(r.name) && m.inBulk === r.inBulk && (m.size ?? 0) === (r.size ?? 0));
-          if (same) same.qty += r.qty; else merged.push(r);
-        }
-        setStock(merged);
+        setStock(res.items.map((i): ReviewStock => {
+          const match = matchSpokenProduct(s.products, i.name, text);
+          const p = match.product;
+          if (p) { const u = pickUnit(p, i.unit); return { name: p.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), inBulk: u.size > 1, size: u.size, productId: p.id, unit: p.unit, price: i.price > 0 ? i.price : p.price }; }
+          return { name: i.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), inBulk: false, unit: "حبة", price: i.price > 0 ? i.price : 0, candidates: match.candidates };
+        }));
       }
     } catch { toast.error("تعذر التحليل، حاول مرة أخرى"); } finally { setBusy(false); }
   };
@@ -123,7 +123,7 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
     if (!mode) return (
       <div className="space-y-3 px-4 pb-6">
         <p className="text-sm text-muted-foreground">أيش تبغى تسجّل؟</p>
-        {MODES.map((m) => { const locked = m.id === "sale" && s.products.length === 0; return (
+        {MODES.map((m) => { const locked = false; return (
           <button key={m.id} disabled={locked} onClick={() => setMode(m.id)} className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-2xl border-2 bg-card p-4 text-start transition active:scale-[0.98] hover:border-primary disabled:opacity-50 disabled:hover:border-border">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-secondary text-primary"><m.icon className="size-6" /></span>
             <span className="min-w-0"><span className="block font-bold">{m.title}</span><span className="block text-xs text-muted-foreground">{locked ? "أضف بضاعتك أول عشان تقدر تبيع" : m.sub}</span></span>
@@ -133,25 +133,25 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
     );
 
     if (sale) {
-      const total = saleTotal(sale); const debt = Math.max(0, total - sale.paid);
+      const total = saleTotal(sale); const paid = sale.paymentMode === "cash" ? total : sale.paid; const debt = Math.max(0, total - paid);
       const upd = (i: number, patch: Partial<ReviewItem>) => setSale({ ...sale, items: sale.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
       const storedPrice = (it: ReviewItem) => {
         const p = it.productId ? s.products.find((x) => x.id === it.productId) : undefined;
         return p ? (unitOptions(p).find((o) => o.unit === it.unit && o.size === it.size)?.price ?? p.price) : undefined;
       };
-      const invalid = sale.items.some((it) => !it.productId && !it.createNew || it.qty <= 0 || it.price <= 0 || (storedPrice(it) !== undefined && storedPrice(it) !== it.price && !it.priceConfirmed));
+      const invalid = !Number.isFinite(paid) || paid < 0 || paid > total || sale.items.some((it) => !it.name.trim() || !it.productId && !it.createNew || !Number.isFinite(it.qty) || it.qty <= 0 || !Number.isFinite(it.price) || it.price <= 0 || (storedPrice(it) !== undefined && storedPrice(it) !== it.price && !it.priceConfirmed));
       const confirm = () => {
         if (invalid) { toast.error("حدد المنتج والكمية والسعر، وأكد أي سعر مختلف"); return; }
-        setState((st) => applySale(st, sale)); done("تم قيد المبيعة وتحديث المخزون");
+        try { setState((st) => applySale(st, { ...sale, paid })); done("تم قيد المبيعة وتحديث المخزون"); } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر تسجيل البيع"); }
       };
       return (
         <div className="space-y-4 px-4 pb-6">
-          <div className="space-y-1.5"><label className="text-xs text-muted-foreground">الزبون (اتركه فارغاً للبيع النقدي)</label><Input value={sale.customer} onChange={(e) => setSale({ ...sale, customer: e.target.value })} /></div>
+          <div className="space-y-1.5"><label className="text-xs text-muted-foreground">اسم الزبون (اختياري للبيع النقدي؛ يُحفظ في سجل البيع فقط)</label><Input value={sale.customer} onChange={(e) => setSale({ ...sale, customer: e.target.value })} /></div>
           {sale.items.map((it, i) => {
             const p = it.productId ? s.products.find((x) => x.id === it.productId) : undefined;
             const listed = storedPrice(it);
             const differentPrice = listed !== undefined && listed !== it.price;
-            const options = it.candidates?.length ? it.candidates : s.products;
+            const options = s.products;
             return (
               <div key={i} className="space-y-2 rounded-2xl border bg-card p-3">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
@@ -173,14 +173,15 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
                     <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => upd(i, { createNew: true, candidates: [], priceConfirmed: true })}>إضافة «{it.name}» كمنتج جديد</Button>
                   </div>
                 )}
+                {it.createNew && <Input aria-label="اسم المنتج الجديد" value={it.name} onChange={(e) => upd(i, { name: e.target.value })} />}
                 {it.createNew && <button type="button" className="text-xs text-primary underline" onClick={() => upd(i, { createNew: false, candidates: matchProduct(s.products, it.name).candidates })}>اختيار منتج موجود بدلاً منه</button>}
                 {p && unitToggle(p, it.unit, (o) => upd(i, { unit: o.unit, price: o.price, size: o.size, priceConfirmed: true }))}
                 <div className="grid grid-cols-3 gap-2">
-                  <Num label={`الكمية (${it.unit})`} value={it.qty} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
+                  <Num label={`الكمية (${it.unit})`} value={it.qty || ""} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
                   <Num label={`سعر ال${it.unit}`} value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0, priceConfirmed: listed !== undefined && Number(v) === listed })} />
                   <div className="flex flex-col justify-end text-xs"><span className="text-muted-foreground">المجموع</span><span className="py-2 font-bold">{fmt(it.qty * it.price)}</span></div>
                 </div>
-                {(it.qty <= 0 || it.price <= 0) && <p className="text-xs text-destructive">الكمية والسعر يجب أن يكونا أكبر من صفر</p>}
+                {(it.qty <= 0 || it.price <= 0) && <p className="text-xs text-destructive">حدد الكمية والسعر؛ لا نفترض كمية عند عدم ذكرها</p>}
                 {differentPrice && (
                   <div className="space-y-2 rounded-xl border border-accent bg-accent/10 p-3 text-xs leading-5">
                     <p>السعر المسجل هو <b>{fmt(listed)} {cur}</b>، والمذكور لهذه العملية <b>{fmt(it.price)} {cur}</b>. لن يتغير سعر المنتج في المخزون.</p>
@@ -197,7 +198,7 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
           })}
           <div className="grid grid-cols-3 gap-2 rounded-2xl bg-secondary p-3 text-center">
             <div><p className="text-xs text-muted-foreground">الإجمالي</p><p className="font-bold">{fmt(total)}</p></div>
-            <div><p className="text-xs text-muted-foreground">كاش</p><Input className="h-8 text-center" inputMode="numeric" value={sale.paid} onChange={(e) => setSale({ ...sale, paid: Number(e.target.value) || 0 })} /></div>
+            <div><p className="text-xs text-muted-foreground">كاش</p><Input className="h-8 text-center" inputMode="numeric" value={paid} onChange={(e) => setSale({ ...sale, paymentMode: "partial", paid: Number(e.target.value) || 0 })} /></div>
             <div><p className="text-xs text-muted-foreground">آجل (دين)</p><p className="font-bold text-accent-foreground">{fmt(debt)}</p></div>
           </div>
           {debt > 0 && !sale.customer.trim() && <p className="text-xs text-destructive">حدد اسم الزبون لقيد الدين</p>}
@@ -209,26 +210,50 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
     }
 
     if (pay) {
-      const c = s.customers.find((x) => x.id === pay.customerId);
+      const upd = (i: number, patch: Partial<PaymentReview>) => setPay(pay.map((it, j) => j === i ? { ...it, ...patch } : it));
       return (
         <div className="space-y-4 px-4 pb-6">
-          <label className="block space-y-1.5 text-xs text-muted-foreground">الزبون
-            <select className="block h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground" value={pay.customerId} onChange={(e) => setPay({ ...pay, customerId: e.target.value })}>
-              <option value="">اختر الزبون</option>
-              {s.customers.map((x) => <option key={x.id} value={x.id}>{x.name} — عليه {fmt(x.balance)}</option>)}
-            </select>
-          </label>
-          <Num label="المبلغ المسدد" value={pay.amount} onChange={(v) => setPay({ ...pay, amount: Number(v) || 0 })} />
-          {c && <p className="rounded-2xl bg-secondary p-3 text-sm">الباقي على {c.name} بعد السداد: <b>{fmt(Math.max(0, c.balance - pay.amount))} {cur}</b></p>}
-          <Button className="h-12 w-full text-base" disabled={!c || pay.amount <= 0} onClick={() => { setState((st) => applyPayment(st, pay.customerId, pay.amount)); done("تم تسجيل السداد"); }}>تأكيد السداد · {fmt(pay.amount)} {cur}</Button>
-          <Button variant="ghost" className="w-full" onClick={() => setPay(null)}>رجوع للتعديل</Button>
+          {pay.map((payment, i) => {
+            const c = s.customers.find((x) => x.id === payment.customerId);
+            const error = paymentError(s, payment.customerId, payment.amount);
+            return <div key={i} className="space-y-3 rounded-2xl border bg-card p-3">
+              <h3 className="font-semibold">{payment.name || "تسديد"}</h3>
+              {payment.saved ? <p className="text-sm text-success">تم تسجيل السداد: {fmt(payment.amount)} {cur}</p> : <>
+                <label className="block space-y-1.5 text-xs text-muted-foreground">الزبون
+                  <select aria-label={`زبون التسديد ${i + 1}`} className="block h-10 w-full rounded-md border bg-background px-3 text-sm text-foreground" value={payment.customerId} onChange={(e) => upd(i, { customerId: e.target.value })}>
+                    <option value="">اختر الزبون</option>
+                    {s.customers.map((x) => <option key={x.id} value={x.id}>{x.name} — عليه {fmt(x.balance)}</option>)}
+                  </select>
+                </label>
+                {!c && <div className="space-y-2">
+                  <Input aria-label="اسم الزبون الجديد" value={payment.name} onChange={(e) => upd(i, { name: e.target.value })} />
+                  <Button variant="outline" size="sm" disabled={!payment.name.trim()} onClick={() => {
+                    const existing = s.customers.find((x) => norm(x.name) === norm(payment.name));
+                    if (existing) { upd(i, { customerId: existing.id }); return; }
+                    const id = uid();
+                    setState((st) => ({ ...st, customers: [...st.customers, { id, name: payment.name.trim(), balance: 0, txns: [] }] }));
+                    upd(i, { customerId: id }); toast.info("تمت إضافة الزبون دون دين؛ سجّل دينه الصحيح أولاً قبل السداد");
+                  }}>إضافة الزبون دون رصيد</Button>
+                </div>}
+                <Num label="المبلغ المسدد" value={payment.amount} onChange={(v) => upd(i, { amount: Number(v) || 0 })} />
+                {c && <p className="rounded-xl bg-secondary p-3 text-sm">الدين: {fmt(c.balance)} · المتبقي بعد السداد: <b>{fmt(Math.max(0, c.balance - payment.amount))} {cur}</b></p>}
+                {error && <p role="alert" className="text-xs text-destructive">لم تُنفّذ هذه العملية: {error}</p>}
+                <Button className="h-11 w-full" disabled={!!error} onClick={() => {
+                  try { setState((st) => applyPayment(st, payment.customerId, payment.amount)); upd(i, { saved: true }); toast.success("تم تسجيل السداد"); }
+                  catch (e) { toast.error(e instanceof Error ? e.message : "تعذر تسجيل السداد"); }
+                }}>تأكيد السداد · {fmt(payment.amount)} {cur}</Button>
+              </>}
+            </div>;
+          })}
+          <Button variant="ghost" className="w-full" onClick={() => onOpenChange(false)}>إغلاق</Button>
+          {!pay.some((p) => p.saved) && <Button variant="ghost" className="w-full" onClick={() => setPay(null)}>رجوع للتعديل</Button>}
         </div>
       );
     }
 
     if (stock) {
-      const upd = (i: number, patch: Partial<RestockItem>) => setStock(stock.map((it, j) => (j === i ? { ...it, ...patch } : it)));
-      const invalid = stock.some((i) => !i.productId && (i.price <= 0 || (i.bulk && (i.bulk.price <= 0 || i.bulk.size <= 0))));
+      const upd = (i: number, patch: Partial<ReviewStock>) => setStock(stock.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+      const invalid = stock.some((i) => !i.name.trim() || !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price) || !i.productId && (!i.createNew || i.price <= 0));
       return (
         <div className="space-y-3 px-4 pb-6">
           {stock.map((it, i) => {
@@ -237,28 +262,39 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
             return (
               <div key={i} className="space-y-2 rounded-2xl border bg-card p-3">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                  <p className="truncate font-semibold">{it.name} {!p && <Badge className="ms-1 bg-accent text-accent-foreground">صنف جديد</Badge>}</p>
+                  <p className="truncate font-semibold">{it.name} {it.createNew && <Badge className="ms-1 bg-accent text-accent-foreground">صنف جديد</Badge>}</p>
                   <button aria-label="حذف" onClick={() => setStock(stock.filter((_, j) => j !== i))}><Trash2 className="size-4 text-muted-foreground" /></button>
                 </div>
                 {p ? unitToggle(p, shown, (o) => upd(i, { inBulk: o.size > 1, size: o.size })) : null}
-                {!p && (
-                  <div className="space-y-2 rounded-xl bg-muted p-2">
-                    <p className="text-xs text-muted-foreground">منتج جديد، حدد سعره وكميته ويتسجل في المخزون</p>
-                    <Num label="السعر" value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0 })} />
-                  </div>
-                )}
-                <Num label="الكمية الواصلة" value={it.qty} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
+                {!p && !it.createNew && <div className="space-y-2 rounded-xl bg-secondary p-3">
+                  <p className="text-xs">حدد المنتج المقصود؛ لم يتم اعتماد أي صنف تلقائياً.</p>
+                  <select aria-label={`اختر منتج التوريد ${it.name}`} value="" className="h-10 w-full rounded-md border bg-background px-3 text-sm" onChange={(e) => {
+                    const chosen = s.products.find((x) => x.id === e.target.value);
+                    if (chosen) upd(i, { productId: chosen.id, name: chosen.name, unit: chosen.unit, size: 1, price: it.price > 0 ? it.price : chosen.price, createNew: false });
+                  }}>
+                    <option value="">اختر المنتج</option>
+                    {s.products.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                  </select>
+                  <Button variant="outline" size="sm" className="w-full" onClick={() => upd(i, { createNew: true })}>إضافة «{it.name}» كمنتج جديد</Button>
+                </div>}
+                {it.createNew && <div className="space-y-2 rounded-xl bg-muted p-2">
+                  <Input aria-label="اسم منتج التوريد الجديد" value={it.name} onChange={(e) => upd(i, { name: e.target.value })} />
+                  <Num label="السعر" value={it.price} onChange={(v) => upd(i, { price: Number(v) || 0 })} />
+                  <Button variant="ghost" size="sm" onClick={() => upd(i, { createNew: false })}>اختيار منتج موجود بدلاً منه</Button>
+                </div>}
+                <Num label="الكمية الواصلة" value={it.qty || ""} onChange={(v) => upd(i, { qty: Number(v) || 0 })} />
               </div>
             );
           })}
-          {invalid && <p className="text-xs text-destructive">اكتب أسعار الأصناف الجديدة</p>}
-          <Button className="h-12 w-full text-base" disabled={stock.length === 0 || invalid} onClick={() => { setState((st) => applyRestock(st, stock)); done("تمت إضافة البضاعة للمخزون"); }}>تأكيد وإضافة للمخزون</Button>
+          {invalid && <p className="text-xs text-destructive">حدد كل منتج وكميته وسعر الأصناف الجديدة</p>}
+          <Button className="h-12 w-full text-base" disabled={stock.length === 0 || invalid} onClick={() => { try { setState((st) => applyRestock(st, stock)); done("تمت إضافة البضاعة للمخزون"); } catch (e) { toast.error(e instanceof Error ? e.message : "تعذر إضافة البضاعة"); } }}>تأكيد وإضافة للمخزون</Button>
           <Button variant="ghost" className="w-full" onClick={() => setStock(null)}>رجوع للتعديل</Button>
         </div>
       );
     }
 
-    const m = MODES.find((x) => x.id === mode)!;
+    const m = MODES.find((x) => x.id === mode);
+    if (!m) return null;
     return (
       <div className="space-y-4 px-4 pb-6">
         <button className="flex items-center gap-1 text-xs text-muted-foreground" onClick={() => { setMode(null); setText(""); }}><ArrowRight className="size-3" /> تغيير نوع العملية</button>
@@ -278,7 +314,7 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
     );
   };
 
-  const title = mode ? `${MODES.find((x) => x.id === mode)!.title} بالصوت` : "المحاسب الصوتي";
+  const title = mode ? `${MODES.find((x) => x.id === mode)?.title ?? "عملية"} بالصوت` : "المحاسب الصوتي";
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="bottom" dir="rtl" className="mx-auto max-h-[92vh] max-w-md overflow-y-auto rounded-t-3xl">

@@ -9,13 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { parsePayment, parseRestock, parseSale, transcribeVoice } from "@/lib/ai.functions";
 import { useStore, setState } from "@/lib/store";
-import { applyPayment, applyRestock, applySale, bagsOf, currency, fmt, matchProduct, matchSpokenProduct, norm, paymentError, pickUnit, spokenQuantity, uid, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
+import { applyOldDebtPayment, applyPayment, applyRestock, applySale, bagsOf, currency, fmt, matchProduct, matchSpokenProduct, norm, paymentError, pickUnit, spokenQuantity, saleTotal, unitOptions, type Product, type RestockItem, type Sale } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
 type Mode = "sale" | "payment" | "restock";
 type ReviewItem = Sale["items"][number] & { candidates?: Product[] | undefined; priceConfirmed?: boolean | undefined };
 type ReviewSale = Omit<Sale, "items"> & { items: ReviewItem[]; paymentMode: "cash" | "credit" | "partial" };
-type PaymentReview = { customerId: string; name: string; amount: number; saved?: boolean };
+type PaymentReview = { customerId: string; name: string; amount: number; oldDebt?: number; saved?: boolean };
 type ReviewStock = RestockItem & { candidates?: Product[] };
 const MODES = [
   { id: "sale" as const, title: "بيع", sub: "كاش أو دين على زبون", icon: ShoppingCart, example: "سجل على أبو صقر 2 كيلو رز الشعلان وخمس علب تونة، دفع 3 آلاف والباقي آجل" },
@@ -83,7 +83,7 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
         setSale({ customer: res.sale.customer, paid: res.sale.paid, paymentMode: res.sale.paymentMode, items: res.sale.items.map((i): ReviewItem => {
           const match = matchSpokenProduct(s.products, i.name, text);
           const p = match.product;
-          if (!p) return { name: i.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), price: i.price, unit: i.unit || "حبة", size: 1, candidates: match.candidates, priceConfirmed: true };
+          if (!p) return { name: i.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), price: i.price, unit: i.unit || "حبة", size: 1, candidates: match.candidates, createNew: !match.candidates.length, priceConfirmed: true };
           const u = pickUnit(p, i.unit);
           const price = i.price || u.price;
           return { name: p.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), price, unit: u.unit, size: u.size, productId: p.id, priceConfirmed: price === u.price };
@@ -102,7 +102,7 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
           const match = matchSpokenProduct(s.products, i.name, text);
           const p = match.product;
           if (p) { const u = pickUnit(p, i.unit); return { name: p.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), inBulk: u.size > 1, size: u.size, productId: p.id, unit: p.unit, price: i.price > 0 ? i.price : p.price }; }
-          return { name: i.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), inBulk: false, unit: "حبة", price: i.price > 0 ? i.price : 0, candidates: match.candidates };
+          return { name: i.name, qty: spokenQuantity(i.qty, i.qtyText, text, s.products, i.name), inBulk: false, unit: "حبة", price: i.price > 0 ? i.price : 0, candidates: match.candidates, createNew: !match.candidates.length };
         }));
       }
     } catch { toast.error("تعذر التحليل، حاول مرة أخرى"); } finally { setBusy(false); }
@@ -215,7 +215,11 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
         <div className="space-y-4 px-4 pb-6">
           {pay.map((payment, i) => {
             const c = s.customers.find((x) => x.id === payment.customerId);
-            const error = paymentError(s, payment.customerId, payment.amount);
+            const old = !c || c.balance <= 0;
+            const oldDebt = payment.oldDebt ?? 0;
+            const error = old
+              ? (!c && !payment.name.trim() ? "اكتب اسم الزبون" : !(oldDebt > 0) ? "اكتب قيمة الدين القديم اللي كان عليه" : !(payment.amount > 0) ? "اكتب مبلغ السداد" : payment.amount > oldDebt ? "مبلغ السداد أكبر من الدين القديم" : null)
+              : paymentError(s, payment.customerId, payment.amount);
             return <div key={i} className="space-y-3 rounded-2xl border bg-card p-3">
               <h3 className="font-semibold">{payment.name || "تسديد"}</h3>
               {payment.saved ? <p className="text-sm text-success">تم تسجيل السداد: {fmt(payment.amount)} {cur}</p> : <>
@@ -227,19 +231,15 @@ export function VoicePOS({ open, onOpenChange }: { open: boolean; onOpenChange: 
                 </label>
                 {!c && <div className="space-y-2">
                   <Input aria-label="اسم الزبون الجديد" value={payment.name} onChange={(e) => upd(i, { name: e.target.value })} />
-                  <Button variant="outline" size="sm" disabled={!payment.name.trim()} onClick={() => {
-                    const existing = s.customers.find((x) => norm(x.name) === norm(payment.name));
-                    if (existing) { upd(i, { customerId: existing.id }); return; }
-                    const id = uid();
-                    setState((st) => ({ ...st, customers: [...st.customers, { id, name: payment.name.trim(), balance: 0, txns: [] }] }));
-                    upd(i, { customerId: id }); toast.info("تمت إضافة الزبون دون دين؛ سجّل دينه الصحيح أولاً قبل السداد");
-                  }}>إضافة الزبون دون رصيد</Button>
+                  <p className="text-xs text-muted-foreground">زبون غير مسجل؛ بيُضاف بهذا الاسم عند التأكيد.</p>
                 </div>}
                 <Num label="المبلغ المسدد" value={payment.amount} onChange={(v) => upd(i, { amount: Number(v) || 0 })} />
-                {c && <p className="rounded-xl bg-secondary p-3 text-sm">الدين: {fmt(c.balance)} · المتبقي بعد السداد: <b>{fmt(Math.max(0, c.balance - payment.amount))} {cur}</b></p>}
+                {old && <Num label="كم كان الدين القديم اللي عليه؟" value={oldDebt} onChange={(v) => upd(i, { oldDebt: Number(v) || 0 })} />}
+                {old && oldDebt > 0 && <p className="rounded-xl bg-secondary p-3 text-sm">الدين القديم: {fmt(oldDebt)} · المتبقي بعد السداد: <b>{fmt(Math.max(0, oldDebt - payment.amount))} {cur}</b></p>}
+                {c && !old && <p className="rounded-xl bg-secondary p-3 text-sm">الدين: {fmt(c.balance)} · المتبقي بعد السداد: <b>{fmt(Math.max(0, c.balance - payment.amount))} {cur}</b></p>}
                 {error && <p role="alert" className="text-xs text-destructive">لم تُنفّذ هذه العملية: {error}</p>}
                 <Button className="h-11 w-full" disabled={!!error} onClick={() => {
-                  try { setState((st) => applyPayment(st, payment.customerId, payment.amount)); upd(i, { saved: true }); toast.success("تم تسجيل السداد"); }
+                  try { setState((st) => old ? applyOldDebtPayment(st, payment.customerId, payment.name, oldDebt, payment.amount) : applyPayment(st, payment.customerId, payment.amount)); upd(i, { saved: true }); toast.success("تم تسجيل السداد"); }
                   catch (e) { toast.error(e instanceof Error ? e.message : "تعذر تسجيل السداد"); }
                 }}>تأكيد السداد · {fmt(payment.amount)} {cur}</Button>
               </>}

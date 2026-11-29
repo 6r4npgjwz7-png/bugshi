@@ -41,8 +41,15 @@ export function matchProduct(products: Product[], name: string): ProductMatch {
 export function matchSpokenProduct(products: Product[], name: string, original: string): ProductMatch {
   const match = matchProduct(products, name);
   const key = productKey(name);
-  if (match.product && (` ${productKey(original)} `).includes(` ${key} `)) return match;
-  return { candidates: products };
+  const said = ` ${productKey(original)} `;
+  if (match.product && said.includes(` ${key} `)) return match;
+  const first = key.split(" ")[0] ?? "";
+  const related = (p: Product) => { const k = productKey(p.name); return !!key && (k.includes(key) || key.includes(k) || (first.length > 1 && k.split(" ")[0] === first)); };
+  // A product named in full by the merchant (longest unique name) is clear enough to select.
+  const inText = products.filter((p) => said.includes(` ${productKey(p.name)} `) && related(p));
+  const longest = inText.filter((p) => !inText.some((q) => q !== p && productKey(q.name).length > productKey(p.name).length && productKey(q.name).includes(productKey(p.name))));
+  if (longest.length === 1) return { product: longest[0], candidates: longest };
+  return { candidates: products.filter(related) };
 }
 
 /** Require an actual count phrase outside product names, not a model default or package weight. */
@@ -146,6 +153,22 @@ export function applyPayment(state: State, customerId: string, amount: number, n
       ? { ...x, balance: x.balance - amount, txns: [{ id: uid(), date: now, kind: "payment" as const, items: [], total: 0, paid: amount, debt: -amount, ...details }, ...x.txns] }
       : x),
   };
+}
+
+/** Debt from before the app: records it as an opening balance, then the payment against it; adds the customer if missing. */
+export function applyOldDebtPayment(state: State, customerId: string, name: string, oldDebt: number, amount: number, now = new Date().toISOString()): State {
+  if (!Number.isFinite(oldDebt) || oldDebt <= 0) throw new Error("اكتب قيمة الدين القديم اللي كان عليه");
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error("اكتب مبلغ سداد صحيحاً أكبر من صفر");
+  if (amount > oldDebt) throw new Error("مبلغ السداد أكبر من الدين القديم؛ راجع المبلغ");
+  const found = state.customers.find((x) => x.id === customerId) ?? state.customers.find((x) => norm(x.name) === norm(name));
+  const cname = (found?.name ?? name).trim();
+  if (!cname) throw new Error("اكتب اسم الزبون");
+  const txn: Txn = { id: uid(), date: now, kind: "sale", items: [{ name: "دين سابق", qty: 1, price: oldDebt }], total: oldDebt, paid: 0, debt: oldDebt };
+  const id = found?.id ?? uid();
+  const customers = found
+    ? state.customers.map((x) => (x.id === id ? { ...x, balance: x.balance + oldDebt, txns: [txn, ...x.txns] } : x))
+    : [...state.customers, { id, name: cname, balance: oldDebt, txns: [txn] }];
+  return applyPayment({ ...state, customers }, id, amount, now);
 }
 
 /** Adds arriving goods to stock; new products keep the two prices the merchant typed. */

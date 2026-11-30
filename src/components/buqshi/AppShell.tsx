@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useHydrated } from "@tanstack/react-router";
+import { pullShop } from "@/lib/cloud";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const hydrated = useHydrated();
@@ -27,6 +28,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => { const t = setTimeout(() => setSplash(false), 3200); return () => clearTimeout(t); }, []);
   useEffect(() => { if (hydrated && s.merchant) setTip(localStorage.getItem("buqshi-mic-tip") !== "1"); }, [hydrated, s.merchant]);
   useEffect(() => { if (hydrated && !s.merchant) setShowWelcome(true); }, [hydrated, s.merchant]);
+  useEffect(() => { if (hydrated) void pullShop().then((r) => { if (r.state) setState(r.state, { local: true }); }); }, [hydrated]);
   const closeTip = () => { localStorage.setItem("buqshi-mic-tip", "1"); setTip(false); };
   if (!hydrated) return <Splash />;
   if (!s.merchant) return <>{splash && <Splash />}{showWelcome ? <Welcome onLogin={() => setShowWelcome(false)} /> : <Onboarding onBack={() => setShowWelcome(true)} />}</>;

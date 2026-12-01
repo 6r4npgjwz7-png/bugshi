@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { User, Phone, Store, ArrowRight } from "lucide-react";
+import { User, Phone, Store, ArrowRight, LockKeyhole } from "lucide-react";
 import logo from "@/assets/buqshi_mark.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { setState } from "@/lib/store";
@@ -42,6 +42,10 @@ export function Onboarding({ onBack }: { onBack: () => void }) {
         <div className="mt-8 space-y-3 rounded-3xl bg-card p-5 shadow-xl shadow-primary/10">
           <Field label="اسم التاجر" icon={<User className="size-5" />}><input className={inputCls} placeholder="مثال: محمد" value={name} onChange={(e) => setName(e.target.value)} /></Field>
           <Field label="رقم الهاتف" icon={<Phone className="size-5" />}><input className={inputCls} dir="ltr" inputMode="tel" placeholder="مثال: 777123456" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+          <Field label="الرمز السري (٤ أرقام)" icon={<LockKeyhole className="size-5" />}>
+            <input className={cn(inputCls, "disabled:cursor-not-allowed disabled:opacity-60")} type="password" dir="rtl" inputMode="numeric" maxLength={4} autoComplete="new-password" placeholder="٤ أرقام (مثال: 1234)" disabled aria-describedby="pin-pending" />
+          </Field>
+          <p id="pin-pending" className="text-xs text-muted-foreground">الرمز السري غير مفعّل بعد.</p>
           <Field label="اسم البقالة" icon={<Store className="size-5" />}><input className={inputCls} placeholder="مثال: بقالة البركة" value={shop} onChange={(e) => setShop(e.target.value)} /></Field>
           <div className="grid grid-cols-2 gap-2 pt-1">
             {([["north", "صنعاء والشمال", "ريال قديم"], ["south", "عدن والجنوب", "ريال جديد"]] as const).map(([v, t, c]) => (

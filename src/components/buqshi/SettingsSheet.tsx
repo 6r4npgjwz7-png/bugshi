@@ -54,7 +54,6 @@ export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
                   <li>متابعة سداد الزبائن والرصيد المتبقي على كل واحد.</li>
                   <li>معرفة الكمية المتبقية والأصناف التي قاربت على النفاد.</li>
                 </ul>
-                <p className="text-xs">بياناتك محفوظة على هذا الجهاز. يحتاج التسجيل الصوتي إلى إذن الميكروفون واتصال بالإنترنت.</p>
               </div>
             </details>
           </div>

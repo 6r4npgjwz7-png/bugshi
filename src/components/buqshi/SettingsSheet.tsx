@@ -46,18 +46,6 @@ export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
               <div className="px-2.5 pb-2.5"><UsageGuide /></div>
             </details>
             <details className="rounded-2xl border bg-card">
-              <summary className="cursor-pointer list-none p-3 text-sm font-bold text-primary">سحابة قاعدة البيانات</summary>
-              <div className="space-y-3 px-4 pb-4 text-sm leading-7 text-muted-foreground">
-                <p>سحابة قاعدة البيانات تحفظ منتجاتك وديون زبائنك وسجل مبيعاتك في مكان واحد عندنا، بدلاً من جوالك لحاله.</p>
-                <ul className="list-disc space-y-1 pe-5">
-                  <li>لو خرب جوالك أو شريت جوال جديد، تدخل برقم جوالك ورمزك السري فتلقى كل شي مثل ما كان.</li>
-                  <li>تقدر تفتح بقالتك من أي متصفح أو جهاز بدون ما تضيع بياناتك.</li>
-                  <li>ما تحتاج رسائل تحقق ولا إنترنت قوي عشان تفتح.</li>
-                </ul>
-                <p className="text-xs">الحين بياناتك محفوظة على هذا الجهاز، وسحابة قاعدة البيانات لم تُفعّل بعد.</p>
-              </div>
-            </details>
-            <details className="rounded-2xl border bg-card">
               <summary className="cursor-pointer list-none p-3 text-sm font-bold text-primary">عن بُقشي</summary>
               <div className="space-y-3 px-4 pb-4 text-sm leading-7 text-muted-foreground">
                 <p>بُقشي يساعدك تدير بقالتك بسهولة وتتابع مبيعاتك وديون زبائنك ومخزونك من مكان واحد.</p>

@@ -216,3 +216,26 @@ describe("transfer receipt payments", () => {
     expect(() => applyPayment(base, "a", 2000, "2026-11-29T12:00:00Z", { ...receipt, reference: "" })).toThrow();
   });
 });
+
+describe("natural product names", () => {
+  const mk = (name: string) => ({ id: name, name, price: 100, stock: 5, minStock: 1, unit: "حبة", sold7d: 0, soldPrev7d: 0 });
+  const ps = [mk("رز الفايق 10 كيلو"), mk("رز الفايق 5 كيلو"), mk("رز الشعلان 10 كيلو"), mk("تونة الغواص")];
+  it("understands spoken size with أبو and trailing dot", () => {
+    expect(matchSpokenProduct(ps, "أرز الفايق أبو عشرة كيلو.", "محمد اشترى أرز الفايق أبو عشرة كيلو.").product?.name).toBe("رز الفايق 10 كيلو");
+  });
+  it("picks the product when brand and size are said apart", () => {
+    expect(matchSpokenProduct(ps, "رز الشعلان", "سجل رز الشعلان أريد 10 كيلو").product?.name).toBe("رز الشعلان 10 كيلو");
+  });
+  it("exact typed name with a dot still matches", () => {
+    expect(matchSpokenProduct(ps, "تونة الغواص.", "سجل علبتين تونة الغواص.").product?.name).toBe("تونة الغواص");
+  });
+  it("still asks when the size is missing", () => {
+    const m = matchSpokenProduct(ps, "رز الفايق", "سجل رز الفايق كاش");
+    expect(m.product).toBeUndefined();
+    expect(m.candidates.map((p) => p.name)).toEqual(expect.arrayContaining(["رز الفايق 10 كيلو", "رز الفايق 5 كيلو"]));
+  });
+  it("keeps package weight out of the sale count", () => {
+    expect(spokenQuantity(10, "عشرة", "سجل رز الفايق أبو عشرة كيلو", ps, "رز الفايق 10 كيلو")).toBe(0);
+    expect(spokenQuantity(2, "اثنين", "سجل اثنين رز الفايق أبو عشرة كيلو", ps, "رز الفايق 10 كيلو")).toBe(2);
+  });
+});

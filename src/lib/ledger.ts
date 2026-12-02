@@ -25,7 +25,16 @@ export function findProduct(products: Product[], name: string) {
   return matchProduct(products, name).product;
 }
 
-const productKey = (name: string) => norm(norm(name).replace(/ارز/g, "رز").replace(/[،,؛;:!?؟]/g, " ")).split(" ").map((word) => word.replace(/^ال/, "")).join(" ");
+const NUM_WORDS: [RegExp, string][] = [[/(نص|نصف)/, "0.5"], [/(ربع)/, "0.25"], [/(واحد|واحده)/, "1"], [/(اثنين|اثنان|ثنين)/, "2"], [/(ثلاث|ثلاثه)/, "3"], [/(اربع|اربعه)/, "4"], [/(خمس|خمسه)/, "5"], [/(ست|سته)/, "6"], [/(سبع|سبعه)/, "7"], [/(ثمان|ثمانيه|ثمنيه)/, "8"], [/(تسع|تسعه)/, "9"], [/(عشر|عشره)/, "10"], [/(عشرين)/, "20"], [/(خمسين)/, "50"]];
+const UNIT = "(كيلو|جرام|غرام|لتر|ملي)";
+/** Cleans speech/typing noise so "أرز الفايق أبو عشرة كيلو." keys like "رز الفايق 10 كيلو"; sizes stay distinct. */
+const productKey = (name: string) => {
+  let t = norm(name).replace(/ارز/g, "رز").replace(/[.،,؛;:!?؟"'()«»\-_/]/g, " ");
+  t = t.replace(/(كيلوجرام|كيلوغرام|كغ|كجم|كيلوات|كيلوهات|كيلوا)/g, "كيلو").replace(/(\d)\s*(كيلو|جرام|غرام|لتر|ملي|ك)(?=\s|$)/g, "$1 $2").replace(/(\d) ك(?=\s|$)/g, "$1 كيلو");
+  for (const [w, d] of NUM_WORDS) t = t.replace(new RegExp(`(^|\\s)${w.source}\\s+${UNIT}`, "g"), `$1${d} $3`);
+  t = t.replace(/(^|\s)(ابو|حق|حقت|ام|نوع|ماركه)(?=\s+(\d|ال|[^\s]))/g, " ");
+  return norm(t).split(" ").map((word) => word.replace(/^ال/, "")).filter(Boolean).join(" ");
+};
 export interface ProductMatch { product?: Product | undefined; candidates: Product[] }
 /** Auto-selects only one exact product. Partial or duplicate matches must be chosen by the merchant. */
 export function matchProduct(products: Product[], name: string): ProductMatch {
@@ -49,6 +58,11 @@ export function matchSpokenProduct(products: Product[], name: string, original: 
   const inText = products.filter((p) => said.includes(` ${productKey(p.name)} `) && related(p));
   const longest = inText.filter((p) => !inText.some((q) => q !== p && productKey(q.name).length > productKey(p.name).length && productKey(q.name).includes(productKey(p.name))));
   if (longest.length === 1) return { product: longest[0], candidates: longest };
+  // Words of exactly one product's full name (brand and size) all said, even apart: "رز الشعلان ... 10 كيلو".
+  const saidWords = new Set(said.trim().split(" "));
+  const allWords = products.filter((p) => related(p) && productKey(p.name).split(" ").every((w) => saidWords.has(w)));
+  const fullest = allWords.filter((p) => !allWords.some((q) => q !== p && productKey(q.name).split(" ").length > productKey(p.name).split(" ").length));
+  if (fullest.length === 1) return { product: fullest[0], candidates: fullest };
   return { candidates: products.filter(related) };
 }
 

@@ -4,6 +4,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useStore, setState } from "@/lib/store";
+import { signOutShop } from "@/lib/cloud";
 import { demoState, emptyShop, type Region } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 import { UsageGuide } from "./UsageGuide";
@@ -61,9 +62,9 @@ export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
           <div className="mt-4 space-y-2 rounded-2xl border border-dashed p-3">
             <h3 className="text-sm font-bold">وضع التجربة</h3>
             <p className="text-xs text-muted-foreground">للتجربة والعرض فقط، ويُشال عند نزول التطبيق رسمياً.</p>
-            <Button variant="outline" className="h-10 w-full" onClick={() => { if (confirm("سيتم استبدال بيانات المتجر الحالية ببضاعة تجريبية. متابعة؟")) { setState(demoState(m)); done("تم تحميل البضاعة التجريبية"); } }}>التبديل إلى المتجر التجريبي</Button>
+            <Button variant="outline" className="h-10 w-full" onClick={() => { if (confirm("سيتم استبدال بيانات المتجر الحالية ببضاعة تجريبية. متابعة؟")) { void signOutShop(); setState(demoState(m), { local: true }); done("تم تحميل البضاعة التجريبية"); } }}>التبديل إلى المتجر التجريبي</Button>
             <Button variant="outline" className="h-10 w-full" onClick={() => { if (confirm("سيتم مسح كل الأصناف والزبائن والديون. متابعة؟")) { setState(emptyShop(m)); done("أصبح المتجر فارغاً"); } }}>التبديل إلى متجر فارغ</Button>
-            <Button variant="ghost" className="h-10 w-full text-destructive hover:text-destructive" onClick={() => { if (confirm("سيتم حذف كل البيانات والعودة لشاشة البداية. متابعة؟")) { setState(emptyShop(null)); onOpenChange(false); } }}>إعادة ضبط التطبيق بالكامل</Button>
+            <Button variant="ghost" className="h-10 w-full text-destructive hover:text-destructive" onClick={() => { if (confirm("سيتم حذف كل البيانات والعودة لشاشة البداية. متابعة؟")) { void signOutShop(); setState(emptyShop(null), { local: true }); onOpenChange(false); } }}>إعادة ضبط التطبيق بالكامل</Button>
           </div>
         </div>
       </SheetContent>

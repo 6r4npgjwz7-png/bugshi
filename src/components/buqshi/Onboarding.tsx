@@ -3,6 +3,7 @@ import { User, Phone, Store, ArrowRight, LockKeyhole } from "lucide-react";
 import logo from "@/assets/buqshi_mark.png.asset.json";
 import { Button } from "@/components/ui/button";
 import { setState } from "@/lib/store";
+import { signInShop, signOutShop, signUpShop } from "@/lib/cloud";
 import { demoState, emptyShop, type Merchant, type Region } from "@/lib/ledger";
 import { cn } from "@/lib/utils";
 
@@ -21,13 +22,43 @@ export function Onboarding({ onBack }: { onBack: () => void }) {
   const [phone, setPhone] = useState("");
   const [shop, setShop] = useState("");
   const [region, setRegion] = useState<Region>("north");
+  const [pin, setPin] = useState("");
+  const [login, setLogin] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const pinOk = /^\d{4}$/.test(pin);
   const build = (): Merchant | null => {
     if (!name.trim() || !shop.trim()) { setErr("أدخل اسمك واسم البقالة"); return null; }
     if (phone.replace(/\D/g, "").length < 9) { setErr("رقم الهاتف لازم يكون ٩ أرقام أو أكثر"); return null; }
     return { name: name.trim(), phone: phone.trim(), shop: shop.trim(), region, sarRate: region === "north" ? 140 : 425 };
   };
-  const start = (demo: boolean) => { const m = build(); if (!m) return; setState(demo ? demoState(m) : emptyShop(m)); };
+  const start = async () => {
+    const m = build(); if (!m) return;
+    if (!pinOk) { setErr("الرمز السري لازم يكون ٤ أرقام"); return; }
+    setBusy(true); setErr("");
+    const st = emptyShop(m);
+    const e = await signUpShop(phone, pin, st);
+    setBusy(false);
+    if (e) { setErr(e); return; }
+    setState(st, { local: true });
+  };
+  const enter = async () => {
+    if (phone.replace(/\D/g, "").length < 9 || !pinOk) { setErr("أدخل رقم الهاتف والرمز السري (٤ أرقام)"); return; }
+    setBusy(true); setErr("");
+    const r = await signInShop(phone, pin);
+    setBusy(false);
+    if (!r.state) { setErr(r.error ?? "ما قدرنا ندخل، حاول مرة ثانية."); return; }
+    setState(r.state, { local: true });
+  };
+  // Demo shop stays on this device only: end any cloud session so it never overwrites a real shop.
+  const demo = async () => { await signOutShop(); setState(demoState({ name: name.trim() || "محمد", phone: phone.trim() || "777123456", shop: shop.trim() || "بقالة البركة", region, sarRate: region === "north" ? 140 : 425 }), { local: true }); };
+  const pinField = (
+    <Field label="الرمز السري (٤ أرقام)" icon={<LockKeyhole className="size-5" />}>
+      <input className={inputCls} type="password" dir="ltr" inputMode="numeric" maxLength={4} autoComplete={login ? "current-password" : "new-password"} placeholder="٤ أرقام (مثال: 1234)" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))} />
+    </Field>
+  );
+  const phoneField = <Field label="رقم الهاتف" icon={<Phone className="size-5" />}><input className={inputCls} dir="ltr" inputMode="tel" placeholder="مثال: 777123456" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>;
+  const btn = "h-14 w-full rounded-2xl bg-linear-to-l from-primary to-primary/80 text-lg font-bold shadow-lg shadow-primary/25";
   return (
     <div className="min-h-screen bg-linear-to-b from-secondary via-background to-secondary/60">
       <div className="mx-auto max-w-md px-5 pb-10 pt-5">
@@ -39,25 +70,34 @@ export function Onboarding({ onBack }: { onBack: () => void }) {
           <img src={logo.url} alt="شعار بُقشي" className="relative size-40 object-contain mix-blend-multiply" />
           <p className="relative mt-2 text-base font-semibold text-primary">بُقشي إدارة ذكية لبقالتك</p>
         </div>
-        <div className="mt-8 space-y-3 rounded-3xl bg-card p-5 shadow-xl shadow-primary/10">
-          <Field label="اسم التاجر" icon={<User className="size-5" />}><input className={inputCls} placeholder="مثال: محمد" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="رقم الهاتف" icon={<Phone className="size-5" />}><input className={inputCls} dir="ltr" inputMode="tel" placeholder="مثال: 777123456" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
-          <Field label="الرمز السري (٤ أرقام)" icon={<LockKeyhole className="size-5" />}>
-            <input className={cn(inputCls, "disabled:cursor-not-allowed disabled:opacity-60")} type="password" dir="rtl" inputMode="numeric" maxLength={4} autoComplete="new-password" placeholder="٤ أرقام (مثال: 1234)" disabled aria-describedby="pin-pending" />
-          </Field>
-          <p id="pin-pending" className="text-xs text-muted-foreground">الرمز السري غير مفعّل بعد.</p>
-          <Field label="اسم البقالة" icon={<Store className="size-5" />}><input className={inputCls} placeholder="مثال: بقالة البركة" value={shop} onChange={(e) => setShop(e.target.value)} /></Field>
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            {([["north", "صنعاء والشمال", "ريال قديم"], ["south", "عدن والجنوب", "ريال جديد"]] as const).map(([v, t, c]) => (
-              <button key={v} type="button" onClick={() => setRegion(v)} className={cn("rounded-2xl border-2 p-3 text-start transition", region === v ? "border-primary bg-secondary" : "border-border bg-card")}>
-                <p className="text-sm font-semibold">{t}</p><p className="mt-0.5 text-xs text-muted-foreground">{c}</p>
-              </button>
-            ))}
+        {login ? (
+          <div className="mt-8 space-y-3 rounded-3xl bg-card p-5 shadow-xl shadow-primary/10">
+            <p className="text-base font-bold">دخول واسترجاع بقالتك</p>
+            {phoneField}
+            {pinField}
+            {err && <p className="text-sm text-destructive">{err}</p>}
+            <Button size="lg" className={btn} disabled={busy} onClick={() => void enter()}>{busy ? "جاري الدخول..." : "دخول"}</Button>
+            <button type="button" className="mx-auto block text-sm font-semibold text-primary" onClick={() => { setLogin(false); setErr(""); }}>بقالة جديدة؟ سجّل من هنا</button>
           </div>
-          {err && <p className="text-sm text-destructive">{err}</p>}
-          <Button size="lg" className="h-14 w-full rounded-2xl bg-linear-to-l from-primary to-primary/80 text-lg font-bold shadow-lg shadow-primary/25" onClick={() => start(false)}>ابدأ</Button>
-        </div>
-        <button type="button" className="mx-auto mt-6 block text-base font-semibold text-brand underline underline-offset-4" onClick={() => start(true)}>جرّب التطبيق بنسخة تجريبية</button>
+        ) : (
+          <div className="mt-8 space-y-3 rounded-3xl bg-card p-5 shadow-xl shadow-primary/10">
+            <Field label="اسم التاجر" icon={<User className="size-5" />}><input className={inputCls} placeholder="مثال: محمد" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+            {phoneField}
+            {pinField}
+            <Field label="اسم البقالة" icon={<Store className="size-5" />}><input className={inputCls} placeholder="مثال: بقالة البركة" value={shop} onChange={(e) => setShop(e.target.value)} /></Field>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              {([["north", "صنعاء والشمال", "ريال قديم"], ["south", "عدن والجنوب", "ريال جديد"]] as const).map(([v, t, c]) => (
+                <button key={v} type="button" onClick={() => setRegion(v)} className={cn("rounded-2xl border-2 p-3 text-start transition", region === v ? "border-primary bg-secondary" : "border-border bg-card")}>
+                  <p className="text-sm font-semibold">{t}</p><p className="mt-0.5 text-xs text-muted-foreground">{c}</p>
+                </button>
+              ))}
+            </div>
+            {err && <p className="text-sm text-destructive">{err}</p>}
+            <Button size="lg" className={btn} disabled={busy} onClick={() => void start()}>{busy ? "جاري الحفظ..." : "ابدأ"}</Button>
+            <button type="button" className="mx-auto block text-sm font-semibold text-primary" onClick={() => { setLogin(true); setErr(""); }}>عندك بقالة سابقة؟ ادخل هنا</button>
+          </div>
+        )}
+        <button type="button" className="mx-auto mt-6 block text-base font-semibold text-brand underline underline-offset-4" onClick={() => void demo()}>جرّب التطبيق بنسخة تجريبية</button>
       </div>
     </div>
   );

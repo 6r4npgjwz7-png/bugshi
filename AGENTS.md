@@ -31,7 +31,7 @@ use the editor.
 
 ## Buqshi
 - Shop data (merchant, products, customers) lives in browser localStorage via src/lib/store.ts — chosen for a fast single-device demo; move to Lovable Cloud when accounts are needed.
-- The onboarding PIN field remains disabled until cloud registration and returning-shop login are completed together; never persist a draft PIN in localStorage or imply it protects a local shop.
+- Accounts are phone + 4-digit PIN mapped to an internal email with auto-confirm (no SMS/email codes, user rule); demo shops always sign out and stay local so they never overwrite a cloud shop.
 - Sale/payment math lives in pure functions in src/lib/ledger.ts with tests in src/test/ledger.test.ts — keeps money rules testable.
 - AI calls go through src/lib/ai.functions.ts and server-only ai.server.ts: when OPENAI_API_KEY is set, use direct OpenAI gpt-4.1 Responses and gpt-4o-transcribe with existing prompts; when absent, retain the original Lovable gateway models. Never fall back on provider errors, to avoid unexpected cross-provider billing. Voice remains MediaRecorder-based because browser speech recognition was unreliable in the preview frame.
 - Products are simple: name as the merchant says it (may include size, e.g. "رز الفايق 10 كيلو"), one price, stock count; no forced bulk/kilo system (user rule). Spoken price wins over stored price.

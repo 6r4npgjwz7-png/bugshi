@@ -1,57 +1,32 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ReceiptPayment } from "@/components/buqshi/ReceiptPayment";
-import { setState } from "@/lib/store";
-import type { State } from "@/lib/ledger";
-
-const read = vi.hoisted(() => vi.fn());
-vi.mock("@tanstack/react-start", () => ({ useServerFn: (fn: unknown) => fn }));
-vi.mock("@/lib/ai.functions", () => ({ readReceipt: read }));
-
-const customer = { id: "customer", name: "أبو صالح", balance: 12000, txns: [] };
-const initial: State = { merchant: null, products: [], customers: [customer], log: [], cashToday: 0, salesToday: 0, salesYesterday: 0 };
-const current = (): State => JSON.parse(localStorage.getItem("buqshi-state-v1") ?? "{}");
-
-beforeEach(() => {
-  setState(initial);
-  read.mockResolvedValue({ receipt: { amount: 5000, reference: "TR-123", provider: "الكريمي", currency: "YER", date: "2026-11-29", sender: "المرسل", recipient: "التاجر" } });
-  Object.defineProperty(HTMLImageElement.prototype, "decode", { configurable: true, value: vi.fn().mockResolvedValue(undefined) });
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
-  vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,AAAA");
-  Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn(() => "blob:test") });
-  Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
-});
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-
-async function prepare() {
-  render(<ReceiptPayment customer={customer} onClose={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText("صورة سند التحويل"), { target: { files: [new File(["test"], "receipt.jpg", { type: "image/jpeg" })] } });
-  const readButton = screen.getByRole("button", { name: "قراءة بيانات السند" });
-  await waitFor(() => expect(readButton).toBeEnabled());
-  fireEvent.click(readButton);
-  await waitFor(() => expect(screen.getByLabelText("رقم العملية")).toHaveValue("TR-123"));
-  return screen.getByRole("button", { name: "تأكيد وصول المبلغ وتسجيل السداد" });
-}
-
-describe("receipt confirmation rules", () => {
-  it("does not deduct a read receipt until the merchant confirms arrival and submits", async () => {
-    const confirm = await prepare();
-    expect(confirm).toBeDisabled();
-    expect(current().customers[0]?.balance).toBe(12000);
-    expect(current().log).toHaveLength(0);
-    fireEvent.click(screen.getByRole("checkbox"));
-    expect(current().customers[0]?.balance).toBe(12000);
-    fireEvent.click(confirm);
-    expect(current().customers[0]?.balance).toBe(7000);
-    expect(current().log[0]?.paid).toBe(5000);
-    expect(JSON.stringify(current())).not.toContain("data:image");
-  });
-  it("requires re-verification when the reviewed amount is changed", async () => {
-    const confirm = await prepare();
-    fireEvent.click(screen.getByRole("checkbox"));
-    expect(confirm).toBeEnabled();
-    fireEvent.change(screen.getByLabelText(/المبلغ المسدد بعملة الدين/), { target: { value: "6000" } });
-    expect(confirm).toBeDisabled();
-    expect(current().customers[0]?.balance).toBe(12000);
-  });
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { CustomerPayments } from '@/components/buqshi/CustomerPayments';
+import { setState } from '@/lib/store';
+import { applyPayment, type State } from '@/lib/ledger';
+const mocks = vi.hoisted(() => ({ review: vi.fn(), invalidate: vi.fn(), create: vi.fn() }));
+vi.mock('@tanstack/react-start', () => ({ useServerFn: (fn: unknown) => fn }));
+vi.mock('@/lib/payments.functions', () => ({ reviewPaymentReceipt: mocks.review, createPaymentLink: mocks.create }));
+vi.mock('@/lib/cloud', () => ({ queuePush: vi.fn(), flushShop: vi.fn().mockResolvedValue(undefined), acceptCloudVersion: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: () => ({ createSignedUrl: () => Promise.resolve({ data: { signedUrl: 'data:image/png;base64,AAAA' } }) }) } } }));
+vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: [{ id: '12345678-1234-4234-8234-123456789012', customer_id: 'a', amount: 5000, status: 'pending', image_path: 'test' }], refetch: vi.fn() }), useQueryClient: () => ({ invalidateQueries: mocks.invalidate }) }));
+const customer = { id: 'a', name: 'زبون', balance: 12000, txns: [] };
+const merchant = { name: 'تاجر', phone: '700000000', shop: 'بقالة', region: 'north' as const, sarRate: 140 };
+const state: State = { merchant, customers: [customer], products: [], log: [], cashToday: 0, salesToday: 0, salesYesterday: 0 };
+beforeEach(() => { vi.clearAllMocks(); setState(state); mocks.review.mockResolvedValue({ state: applyPayment(state,'a',5000,'2026-12-03T07:00:00Z',{ provider:'صرافة',reference:'123',currency:'YER',date:'',sender:'',recipient:'' }),version:'test' }); });
+afterEach(cleanup);
+describe('merchant receipt review', () => {
+ it('deducts 5000 from 12000 only after verification and approval', async () => {
+ render(<CustomerPayments customer={customer} merchant={merchant} />);
+ fireEvent.change(screen.getByLabelText('الشبكة أو الصرافة'),{ target: { value: 'صرافة' } });
+ fireEvent.change(screen.getByLabelText('رقم العملية'),{ target: { value:'123' } });
+ fireEvent.click(screen.getByRole('button',{ name:'اعتماد السداد' })); expect(mocks.review).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('checkbox')); expect(JSON.parse(localStorage.getItem('buqshi-state-v1') ?? '{}').customers[0].balance).toBe(12000);
+ fireEvent.click(screen.getByRole('button',{ name:'اعتماد السداد' })); await waitFor(() => expect(mocks.review).toHaveBeenCalledTimes(1));
+ await waitFor(() => expect(JSON.parse(localStorage.getItem('buqshi-state-v1') ?? '{}').customers[0].balance).toBe(7000));
+ });
+ it('rejects without requiring verification or changing debt', async () => {
+ mocks.review.mockResolvedValue({ state,version:'test' }); render(<CustomerPayments customer={customer} merchant={merchant} />);
+ fireEvent.click(screen.getByRole('button',{ name:'رفض' }));await waitFor(() => expect(mocks.review).toHaveBeenCalledWith({data: expect.objectContaining({approve:false})}));
+ expect(JSON.parse(localStorage.getItem('buqshi-state-v1') ?? '{}').customers[0].balance).toBe(12000);
+ });
 });

@@ -12,8 +12,8 @@ import { UsageGuide } from "./UsageGuide";
 export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const s = useStore();
   const m = s.merchant;
-  const [f, setF] = useState({ name: "", phone: "", shop: "", region: "north" as Region, sarRate: "" });
-  useEffect(() => { if (open && m) setF({ name: m.name, phone: m.phone, shop: m.shop, region: m.region, sarRate: String(m.sarRate) }); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [f, setF] = useState({ name: "", phone: "", shop: "", region: "north" as Region, sarRate: "", transferAccounts: "" });
+  useEffect(() => { if (open && m) setF({ name: m.name, phone: m.phone, shop: m.shop, region: m.region, sarRate: String(m.sarRate), transferAccounts: m.transferAccounts ?? "" }); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!m) return null;
   const done = (msg: string) => { toast.success(msg); onOpenChange(false); };
   const save = () => {
@@ -21,7 +21,7 @@ export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
     if (f.phone.replace(/\D/g, "").length < 9) { toast.error("رقم الهاتف لازم يكون ٩ أرقام أو أكثر"); return; }
     let rate = Number(f.sarRate);
     if (f.region !== m.region && rate === (m.region === "north" ? 140 : 425)) rate = f.region === "north" ? 140 : 425;
-    setState((st) => ({ ...st, merchant: { name: f.name.trim(), phone: f.phone, shop: f.shop.trim(), region: f.region, sarRate: rate > 0 ? rate : m.sarRate } }));
+    setState((st) => ({ ...st, merchant: { ...m, transferAccounts: f.transferAccounts.trim(), name: f.name.trim(), phone: f.phone, shop: f.shop.trim(), region: f.region, sarRate: rate > 0 ? rate : m.sarRate } }));
     done("تم حفظ بيانات المحل");
   };
   return (
@@ -39,6 +39,7 @@ export function SettingsSheet({ open, onOpenChange }: { open: boolean; onOpenCha
             ))}
           </div>
           <label className="block text-xs">سعر الريال السعودي<Input inputMode="numeric" value={f.sarRate} onChange={(e) => setF({ ...f, sarRate: e.target.value })} /></label>
+          <label className="block text-xs">حسابات وصرافات التحويل<textarea aria-label="حسابات وصرافات التحويل" rows={4} maxLength={2000} value={f.transferAccounts} onChange={e => setF({ ...f, transferAccounts: e.target.value })} className="mt-2 w-full rounded-md border border-input bg-background p-3 text-sm" /></label>
           <Button className="h-11 w-full" onClick={save}>حفظ</Button>
 
           <div className="mt-5 space-y-2 border-t pt-4">

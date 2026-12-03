@@ -46,7 +46,7 @@ function Reports() {
     setBusy("pdf");
     try { (await makePdf()).save(fileName); toast.success("تم تحميل التقرير"); } catch (e) { console.error("pdf failed", e); toast.error("تعذر إنشاء ملف PDF"); } finally { setBusy(""); }
   };
-  const summary = `تقرير ${m.shop} — ${dateLabel}\nالمبيعات: ${fmt(r.sales)} ${cur}\nكاش: ${fmt(r.cash)} · آجل: ${fmt(r.credit)}\nسداد ديون: ${fmt(r.collected)}\nإجمالي الديون بالسوق: ${fmt(debts)}\nأصناف تحتاج طلب: ${low.map((p) => p.name).join("، ") || "لا يوجد"}`;
+  const summary = `تقرير ${m.shop} — ${dateLabel}\nالمبيعات: ${fmt(r.sales)} ${cur}\nكاش: ${fmt(r.cash)} · آجل: ${fmt(r.credit)}\nسداد ديون: ${fmt(r.collected)}\nمن السداد: تحويل ${fmt(r.transfers)} · نقد ${fmt(r.cashCollected)}\nإجمالي الديون بالسوق: ${fmt(debts)}\nأصناف تحتاج طلب: ${low.map((p) => p.name).join("، ") || "لا يوجد"}`;
   const share = async () => {
     setBusy("share");
     try {
@@ -81,10 +81,12 @@ function Reports() {
           <Box label="منها كاش" value={r.cash} tone="text-primary" />
           <Box label="منها آجل (دين)" value={r.credit} tone="text-accent-foreground" />
           <Box label="ديون تسددت" value={r.collected} tone="text-success" />
+          <Box label="منها تحويلات" value={r.transfers} />
+          <Box label="منها سداد نقدي" value={r.cashCollected} />
         </div>
         <div className="rounded-2xl bg-primary p-3 text-primary-foreground">
           <p className="text-xs opacity-80">الكاش اللي المفروض في الصندوق من عمليات اليوم</p>
-          <p className="text-2xl font-bold">{fmt(r.cash + r.collected)} {cur}</p>
+          <p className="text-2xl font-bold">{fmt(r.cash + r.cashCollected)} {cur}</p>
         </div>
         <section>
           <h2 className="mb-1 text-sm font-bold">أكثر الأصناف بيعاً</h2>
@@ -105,7 +107,7 @@ function Reports() {
               <li key={e.id} className="rounded-xl border p-2">
                 <div className="flex justify-between"><b>{KIND[e.kind]}{e.customer && ` · ${e.customer}`}</b><span className="text-muted-foreground">{new Date(e.date).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" })}</span></div>
                 {e.items.length > 0 && <p className="mt-0.5 text-muted-foreground">{e.items.map((i) => `${qfmt(i.qty)} ${i.unit ?? ""} ${i.name}`).join("، ")}</p>}
-                {e.kind !== "restock" && <p className="mt-0.5">{e.kind === "sale" ? `${fmt(e.total)} · كاش ${fmt(e.paid)} · آجل ${fmt(e.debt)}` : `دفع ${fmt(e.paid)}`}</p>}
+                {e.kind !== "restock" && <p className="mt-0.5">{e.kind === "sale" ? `${fmt(e.total)} · كاش ${fmt(e.paid)} · آجل ${fmt(e.debt)}` : `${e.receipt ? "تحويل" : "دفع نقدي"} ${fmt(e.paid)}`}</p>}
               </li>
             ))}</ul>
           )}

@@ -14,19 +14,105 @@ export type Database = {
   }
   public: {
     Tables: {
+      payment_links: {
+        Row: {
+          created_at: string
+          customer_id: string
+          expires_at: string
+          id: string
+          owner_id: string
+          token_hash: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          customer_id: string
+          expires_at?: string
+          id?: string
+          owner_id: string
+          token_hash: string
+        }
+        Update: {
+          created_at?: string
+          customer_id?: string
+          expires_at?: string
+          id?: string
+          owner_id?: string
+          token_hash?: string
+        }
+        Relationships: []
+      }
+      payment_submissions: {
+        Row: {
+          amount: number
+          approved_amount: number | null
+          created_at: string
+          customer_id: string
+          id: string
+          image_hash: string
+          image_path: string
+          link_id: string
+          owner_id: string
+          provider: string | null
+          reference: string | null
+          reviewed_at: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          approved_amount?: number | null
+          created_at?: string
+          customer_id: string
+          id?: string
+          image_hash: string
+          image_path: string
+          link_id: string
+          owner_id: string
+          provider?: string | null
+          reference?: string | null
+          reviewed_at?: string | null
+          status?: string
+        }
+        Update: {
+          amount?: number
+          approved_amount?: number | null
+          created_at?: string
+          customer_id?: string
+          id?: string
+          image_hash?: string
+          image_path?: string
+          link_id?: string
+          owner_id?: string
+          provider?: string | null
+          reference?: string | null
+          reviewed_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "payment_submissions_link_id_fkey"
+            columns: ["link_id"]
+            isOneToOne: false
+            referencedRelation: "payment_links"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shops: {
         Row: {
-          data: Json
+          data: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          data?: Json
+          data?: NonNullable<Json>
           updated_at?: string
           user_id: string
         }
         Update: {
-          data?: Json
+          data?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -37,7 +123,16 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      review_payment_submission: {
+        Args: {
+          p_amount: number
+          p_approve: boolean
+          p_id: string
+          p_provider: string
+          p_reference: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never

@@ -7,7 +7,7 @@ export interface LineItem { name: string; qty: number; price: number; unit?: str
 export interface Receipt { reference: string; provider: string; currency: string; date: string; sender: string; recipient: string }
 export interface Txn { receipt?: Receipt; id: string; date: string; kind: "sale" | "payment"; items: LineItem[]; total: number; paid: number; debt: number }
 export interface Customer { id: string; name: string; phone?: string; balance: number; txns: Txn[] }
-export interface Merchant { name: string; phone: string; shop: string; region: Region; sarRate: number }
+export interface Merchant { name: string; phone: string; shop: string; region: Region; sarRate: number; transferAccounts?: string }
 export interface LogEntry { receipt?: Receipt; id: string; date: string; kind: "sale" | "payment" | "restock"; customer: string; items: LineItem[]; total: number; paid: number; debt: number }
 export interface State { merchant: Merchant | null; products: Product[]; customers: Customer[]; cashToday: number; salesToday: number; salesYesterday: number; log: LogEntry[] }
 /** size = how many small units one `unit` of this line takes from stock (1 for the small unit). */
@@ -161,7 +161,7 @@ export function applyPayment(state: State, customerId: string, amount: number, n
   const entry: LogEntry = { id: uid(), date: now, kind: "payment", customer: c.name, items: [], total: 0, paid: amount, debt: -amount, ...details };
   return {
     ...state,
-    cashToday: state.cashToday + amount,
+    cashToday: state.cashToday + (receipt ? 0 : amount),
     log: [entry, ...(state.log ?? [])],
     customers: state.customers.map((x) => x.id === customerId
       ? { ...x, balance: x.balance - amount, txns: [{ id: uid(), date: now, kind: "payment" as const, items: [], total: 0, paid: amount, debt: -amount, ...details }, ...x.txns] }
@@ -206,17 +206,17 @@ export function applyRestock(state: State, items: RestockItem[], now = new Date(
 
 export const dayKey = (iso: string | Date) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 
-export interface DayReport { sales: number; cash: number; credit: number; collected: number; salesCount: number; restocks: number; top: { name: string; unit: string; qty: number; total: number }[]; entries: LogEntry[] }
+export interface DayReport { sales: number; cash: number; credit: number; collected: number; transfers: number; cashCollected: number; salesCount: number; restocks: number; top: { name: string; unit: string; qty: number; total: number }[]; entries: LogEntry[] }
 /** Totals for one local day from the operations log. */
 export function dayReport(log: LogEntry[], day: string): DayReport {
   const entries = log.filter((e) => dayKey(e.date) === day);
-  const r: DayReport = { sales: 0, cash: 0, credit: 0, collected: 0, salesCount: 0, restocks: 0, top: [], entries };
+  const r: DayReport = { sales: 0, cash: 0, credit: 0, collected: 0, transfers: 0, cashCollected: 0, salesCount: 0, restocks: 0, top: [], entries };
   const top = new Map<string, { name: string; unit: string; qty: number; total: number }>();
   for (const e of entries) {
     if (e.kind === "sale") {
       r.sales += e.total; r.cash += e.paid; r.credit += e.debt; r.salesCount++;
       for (const i of e.items) { const k = `${i.name}|${i.unit ?? ""}`; const t = top.get(k) ?? { name: i.name, unit: i.unit ?? "", qty: 0, total: 0 }; t.qty += i.qty; t.total += i.qty * i.price; top.set(k, t); }
-    } else if (e.kind === "payment") r.collected += e.paid;
+    } else if (e.kind === "payment") { r.collected += e.paid; if (e.receipt) r.transfers += e.paid; else r.cashCollected += e.paid; }
     else r.restocks++;
   }
   r.top = [...top.values()].sort((a, b) => b.total - a.total).slice(0, 5);

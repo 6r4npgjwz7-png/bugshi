@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as DebtsRouteImport } from './routes/debts'
 import { Route as ProductsRouteImport } from './routes/products'
 import { Route as ReportsRouteImport } from './routes/reports'
+import { Route as PayTokenRouteImport } from './routes/pay.$token'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const ReportsRoute = ReportsRouteImport.update({
   path: '/reports',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PayTokenRoute = PayTokenRouteImport.update({
+  id: '/pay/$token',
+  path: '/pay/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/debts': typeof DebtsRoute
   '/products': typeof ProductsRoute
   '/reports': typeof ReportsRoute
+  '/pay/$token': typeof PayTokenRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/debts': typeof DebtsRoute
   '/products': typeof ProductsRoute
   '/reports': typeof ReportsRoute
+  '/pay/$token': typeof PayTokenRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,14 @@ export interface FileRoutesById {
   '/debts': typeof DebtsRoute
   '/products': typeof ProductsRoute
   '/reports': typeof ReportsRoute
+  '/pay/$token': typeof PayTokenRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/debts' | '/products' | '/reports'
+  fullPaths: '/' | '/debts' | '/products' | '/reports' | '/pay/$token'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/debts' | '/products' | '/reports'
-  id: '__root__' | '/' | '/debts' | '/products' | '/reports'
+  to: '/' | '/debts' | '/products' | '/reports' | '/pay/$token'
+  id: '__root__' | '/' | '/debts' | '/products' | '/reports' | '/pay/$token'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +76,7 @@ export interface RootRouteChildren {
   DebtsRoute: typeof DebtsRoute
   ProductsRoute: typeof ProductsRoute
   ReportsRoute: typeof ReportsRoute
+  PayTokenRoute: typeof PayTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +109,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReportsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/pay/$token': {
+      id: '/pay/$token'
+      path: '/pay/$token'
+      fullPath: '/pay/$token'
+      preLoaderRoute: typeof PayTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +124,7 @@ const rootRouteChildren: RootRouteChildren = {
   DebtsRoute: DebtsRoute,
   ProductsRoute: ProductsRoute,
   ReportsRoute: ReportsRoute,
+  PayTokenRoute: PayTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

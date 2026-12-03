@@ -4,7 +4,8 @@ import { toast } from "sonner";
 import { Copy, MessageCircle } from "lucide-react";
 import { useStore, setState } from "@/lib/store";
 import { applyPayment, currency, customerStatement, fmt, paymentError } from "@/lib/ledger";
-import { ReceiptPayment } from "@/components/buqshi/ReceiptPayment";
+import { CustomerPayments, submissionsOptions } from "@/components/buqshi/CustomerPayments";
+import { useQuery } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -22,7 +23,7 @@ function Debts() {
   const s = useStore();
   const [openId, setOpenId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
-  const [receiptOpen, setReceiptOpen] = useState(false);
+  const { data: submissions = [] } = useQuery(submissionsOptions);
   if (!s.merchant) return null;
   const cur = currency(s.merchant.region);
   const list = [...s.customers].sort((a, b) => b.balance - a.balance);
@@ -44,9 +45,9 @@ function Debts() {
       <ul className="space-y-2">
         {list.map((x) => (
           <li key={x.id}>
-            <button onClick={() => { setOpenId(x.id); setAmount(""); setReceiptOpen(false); }} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-3 text-start shadow-sm">
+            <button onClick={() => { setOpenId(x.id); setAmount(""); }} className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl bg-card p-3 text-start shadow-sm">
               <span className="flex size-10 items-center justify-center rounded-full bg-secondary font-bold text-secondary-foreground">{x.name.charAt(0)}</span>
-              <span className="min-w-0"><span className="block truncate font-semibold">{x.name}</span><span className="text-xs text-muted-foreground">{x.txns.length} عمليات</span></span>
+              <span className="min-w-0"><span className="block truncate font-semibold">{x.name}</span><span className="text-xs text-muted-foreground">{x.txns.length} عمليات{submissions.some(i => i.customer_id === x.id && i.status === "pending") && <span className="ms-2 font-bold text-primary">سند بانتظار المراجعة</span>}</span></span>
               <span className={x.balance > 0 ? "font-bold text-accent-foreground" : "text-sm text-success"}>{x.balance > 0 ? fmt(x.balance) : "مسدد"}</span>
             </button>
           </li>
@@ -72,7 +73,7 @@ function Debts() {
                 <Button type="submit" disabled={!!paymentError(s, c.id, Number(amount))}>تأكيد السداد</Button>
               </form>
               {(amount || c.balance <= 0) && paymentError(s, c.id, Number(amount)) && <p role="alert" className="text-xs text-destructive">{paymentError(s, c.id, Number(amount))}</p>}
-              {receiptOpen ? <ReceiptPayment key={c.id} customer={c} onClose={() => setReceiptOpen(false)} /> : <Button variant="outline" className="w-full" disabled={c.balance <= 0} onClick={() => setReceiptOpen(true)}>تسديد بسند تحويل</Button>}
+              <CustomerPayments key={c.id} customer={c} merchant={s.merchant} />
               <h3 className="font-semibold">العمليات</h3>
               {c.txns.length === 0 && <p className="text-sm text-muted-foreground">رصيد سابق بدون تفاصيل.</p>}
               <ul className="space-y-2">

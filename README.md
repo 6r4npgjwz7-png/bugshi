@@ -1,14 +1,49 @@
-# Welcome to your Lovable project
+# Bugshi
+
+بناء تطبيق «بُقشي» (Buqshi) - المساعد الذكي لإدارة مبيعات ومخزون وديون البقالة بالصوت والرؤية الحاسوبية في اليمن.
+
+الهوية والألوان:
+- اللون الأساسي: #0a7d3b (أخضر داكن)
+- اللون الثانوي / التمييز: #ff914d (برتقالي حيوي)
+- شعار وأيقونة التطبيق: تم إرفاق صورة الشعار (سلة التسوق الخضراء والقطع الذهبية واسم بُقشي).
+
+شاشة التهيئة والإعداد الأول (Onboarding):
+- إدخال بيانات التاجر: اسم التاجر (مثال: محمد)، رقم الهاتف اليمني، واسم البقالة (مثال: بقالة البركة).
+- تحديد النطاق والعملة: خياران واضحان (صنعاء والمحافظات الشمالية - ريال قديم / عدن والمحافظات الجنوبية - ريال جديد).
+- شريط سعر الصرف في الترويسة: سعر صرف الريال السعودي مع زر تعديل سريع بنقرة واحدة لحماية الأرباح.
+- زر «ابدأ ببضاعة تجريبية جاهزة»: لتجهيز الرفوف فوراً بأصناف يمنية مألوفة (رز الشعلان، سكر، تونة الغواص، حليب الممتاز، زيت) وزبائن بديون سابقة (مثل أبو صقر) لتكون جاهزة للاختبار الفوري أمام لجنة التحكيم.
+
+الشاشة الرئيسية ولوحة التحكم (Dashboard) كما في الصورة المرفقة:
+- ترويسة ترحيبية: «مرحباً، [اسم التاجر] 👋 - إليك ملخصاً ذكياً لأداء [اسم البقالة]».
+- بطاقات المؤشرات: نسبة نمو المبيعات، عدد المنتجات التي تحتاج إعادة طلب، إجمالي الديون بالسوق، وكاش اليوم.
+- كروت توصيات المساعد التنبؤية:
+  1. تنبيه نفاد استباقي (مثال: السكر قارب على النفاد بناءً على معدل السحب).
+  2. فرصة لتحسين المبيعات للسلع الراكدة.
+- حقل تفاعلي «اسأل المساعد عن بقالتك» مع اقتراحات سريعة.
+
+الشريحة الرفيعة الأساسية (المحاسب الصوتي ونقطة البيع Voice-First POS):
+- زر مايكروفون عائم برتقالي بارز مع إمكانية الإدخال النصي السريع البديل.
+- إمكانية تسجيل جملة بالعامية اليمنية مثل: «سجل على أبو صقر قطمة رز الشعلان بـ 32 ألف وخمس علب تونة، دفع 20 ألف كاش والباقي آجل».
+- معالجة الجملة واستخراج الكيانات مهيكلة: اسم العميل، الأصناف والكميات والأسعار، المدفوع كاش، والمبلغ المتبقي دين.
+- بطاقة مراجعة سريعة بلمسة واحدة: زر «تأكيد وقيد المبيعة»، لتحديث المخزون وخصم الكميات فوراً وقيد الدين في حساب العميل وتحديث كاش الصندوق.
+- في حال كان الصنف غير مسجل مسبقاً، يتيح تحديد سعره وإضافته للمخزون آلياً أثناء حفظ المبيعة.
+
+دفتر الديون وقائمة المنتجات:
+- تبويب لإدارة الديون وقائمة العملاء مع رصيد كل عميل وتفاصيل عملياته.
+- تبويب للمنتجات والمخزون وحالات النواقص.
+- تصميم Mobile-First متجاوب وسلس ومتناسق مع هوية بُقشي.
 
 This project was built with [Lovable](https://lovable.dev).
 
+**Live app**: https://bugshi.lovable.app
+
 ## Build with Lovable
 
-Open your project in the [Lovable editor](https://lovable.dev) and keep building.
+Continue developing this project in the [Lovable editor](https://lovable.dev/projects/7d3d4287-f627-48b1-93f6-de42a0dda7a8).
 
 - **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: connect the project to GitHub and every change made in Lovable is committed straight to your repository.
-- **Full ownership**: this code is yours. Push to your repository and your changes sync back into Lovable, ready for your next prompt.
+- **Stay in sync**: every change made in Lovable is committed straight to this repository.
+- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
 
 ## Development
 
@@ -20,10 +55,3 @@ cd <repository-name>
 npm i
 npm run dev
 ```
-
-## Built with
-
-- TanStack Start
-- TypeScript
-- React
-- Tailwind CSS

@@ -8,7 +8,7 @@ import { createPaymentLink, reviewPaymentReceipt } from '@/lib/payments.function
 import { paymentMessage, whatsappPhone } from '@/lib/payment-message';
 import { flushShop, acceptCloudVersion } from '@/lib/cloud';
 import { setState } from '@/lib/store';
-import { fmt, type Customer, type Merchant } from '@/lib/ledger';
+import { applyPayment, fmt, type Customer, type Merchant } from '@/lib/ledger';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Database } from '@/integrations/supabase/types';
@@ -47,11 +47,16 @@ function Review({ item, customer }: { item: Submission; customer: Customer }) {
 }
 export function CustomerPayments({ customer, merchant }: { customer: Customer; merchant: Merchant }) {
  const create = useServerFn(createPaymentLink); const { data: items = [], error, refetch } = useQuery(submissionsOptions);
- const [phone, setPhone] = useState(customer.phone ?? ''); const [busy, setBusy] = useState(false); const [message, setMessage] = useState('');
+ const [phone, setPhone] = useState(customer.phone ?? ''); const [busy, setBusy] = useState(false); const [message, setMessage] = useState(''); const [demo, setDemo] = useState(0);
  const share = async () => {
   const digits = whatsappPhone(phone); if (digits.length < 12 || digits.length > 15) { toast.error('اكتب رقم واتساب الزبون الصحيح'); return; }
   setBusy(true);
-  try { const { data } = await supabase.auth.getSession(); if (!data.session) throw new Error('رابط السداد متاح للبقالة المسجلة؛ التجربة تبقى محلية');
+  try { const { data } = await supabase.auth.getSession();
+   if (!data.session) { // Demo shop: local only — simulated link and a ready sample receipt for judges.
+    setState(st => ({ ...st, customers: st.customers.map(c => c.id === customer.id ? { ...c, phone: phone.trim() } : c) }));
+    const text = paymentMessage(customer, merchant, `${window.location.origin} (رابط تجريبي)`); setMessage(text); setDemo(Math.min(customer.balance, Math.max(1000, Math.round(customer.balance / 2 / 1000) * 1000)));
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer'); return;
+   }
    setState(st => ({ ...st, customers: st.customers.map(c => c.id === customer.id ? { ...c, phone: phone.trim() } : c) }));
    await flushShop(); const { token } = await create({ data: { customerId: customer.id } });
    const url = `${window.location.origin}/pay/${token}`; const text = paymentMessage(customer, merchant, url); setMessage(text);
@@ -64,7 +69,13 @@ export function CustomerPayments({ customer, merchant }: { customer: Customer; m
  {message && <><textarea aria-label="رسالة السداد" className="w-full rounded-md border bg-background p-2 text-sm" rows={6} value={message} onChange={e => setMessage(e.target.value)} /><div className="flex gap-2"><Button variant="outline" onClick={() => window.open(`https://wa.me/${whatsappPhone(phone)}?text=${encodeURIComponent(message)}`, '_blank','noopener,noreferrer')}><MessageCircle className="size-4" />فتح الرسالة</Button><Button variant="outline" aria-label="نسخ رسالة السداد" onClick={() => void navigator.clipboard.writeText(message).then(() => toast.success('تم النسخ')).catch(() => toast.error('تعذر النسخ'))}><Copy className="size-4" /></Button></div></>}
  <div className="flex items-center justify-between"><h3 className="font-semibold">سندات التحويل</h3><Button size="icon" variant="ghost" aria-label="تحديث السندات" onClick={() => void refetch()}><RefreshCw className="size-4" /></Button></div>
  {error && <p role="alert" className="text-destructive">تعذر تحميل السندات؛ حاول التحديث</p>}
+ {demo > 0 && <article className="space-y-3 rounded-lg border-2 border-dashed border-primary bg-card p-3">
+ <div className="flex justify-between gap-2"><b>سند تجريبي بانتظار المراجعة</b><span>{fmt(demo)}</span></div>
+ <p className="text-sm text-muted-foreground">في النسخة التجريبية نعرض سندًا جاهزًا كأن الزبون رفعه: تحويل عبر الكريمي، رقم العملية TR-DEMO-1.</p>
+ <p className="text-sm">المتبقي بعد الاعتماد: {fmt(Math.max(0, customer.balance - demo))}</p>
+ <div className="flex gap-2"><Button onClick={() => { try { setState(st => applyPayment(st, customer.id, demo, new Date().toISOString(), { reference: `TR-DEMO-${Date.now()}`, provider: 'الكريمي', currency: 'YER', date: new Date().toISOString().slice(0, 10), sender: customer.name, recipient: merchant.shop })); setDemo(0); toast.success('تم اعتماد السداد وخصمه من الدين'); } catch (e) { toast.error(e instanceof Error ? e.message : 'تعذر الاعتماد'); } }}><Check className="size-4" />اعتماد السداد</Button><Button variant="outline" onClick={() => { setDemo(0); toast.success('تم رفض السند دون تغيير الدين'); }}><X className="size-4" />رفض</Button></div>
+ </article>}
  {items.filter(i => i.customer_id === customer.id).map(i => <Review key={i.id} item={i} customer={customer} />)}
- {!items.some(i => i.customer_id === customer.id) && <p className="text-sm text-muted-foreground">لا توجد سندات لهذا الزبون.</p>}
+ {!demo && !items.some(i => i.customer_id === customer.id) && <p className="text-sm text-muted-foreground">لا توجد سندات لهذا الزبون.</p>}
  </section>;
 }

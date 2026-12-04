@@ -51,7 +51,7 @@ export function Onboarding({ onBack }: { onBack: () => void }) {
     setState(r.state, { local: true });
   };
   // Demo shop stays on this device only: end any cloud session so it never overwrites a real shop.
-  const demo = async () => { await signOutShop(); setState(demoState({ name: name.trim() || "محمد", phone: phone.trim() || "777123456", shop: shop.trim() || "بقالة البركة", region, sarRate: region === "north" ? 140 : 425 }), { local: true }); };
+  const demo = async () => { await signOutShop(); setState(demoState({ name: "محمد", phone: "777123456", shop: "بقالة البركة", region, sarRate: region === "north" ? 140 : 425, transferAccounts: "الكريمي: 3012456789\nالعمقي: 774512369" }), { local: true }); };
   const pinField = (
     <Field label="الرمز السري (٤ أرقام)" icon={<LockKeyhole className="size-5" />}>
       <input className={inputCls} type="password" dir="ltr" inputMode="numeric" maxLength={4} autoComplete={login ? "current-password" : "new-password"} placeholder="٤ أرقام (مثال: 1234)" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))} />
